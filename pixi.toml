@@ -1,0 +1,29 @@
+[workspace]
+name = "qhull-mojo"
+version = "0.1.0"
+channels = ["https://conda.modular.com/max", "conda-forge"]
+platforms = ["osx-arm64", "linux-64"]
+requires-pixi = "==0.81.0"
+
+[dependencies]
+mojo-compiler = "==1.2.0"
+python = "==3.12.13"
+rattler-build = "==0.76.1"
+rattler-index = "==0.34.9"
+pyyaml = "==6.0.3"
+c-compiler = "==2.0.0"
+cxx-compiler = "==2.0.0"
+
+[target.linux-64.dependencies]
+patchelf = "==0.19.3"
+cmake = "==4.4.5"
+sysroot_linux-64 = "==2.34"
+
+[tasks]
+build = "python tools/build.py"
+test = "python tools/check.py"
+test-cpp = "python tools/check_cpp.py"
+package = "python tools/release.py package --output .build/packages"
+verify-package = "python tools/verify_package.py"
+community-recipe = "python tools/release.py community --output .build/community-recipe"
+release-assemble = "python tools/release.py assemble --output .build/release"

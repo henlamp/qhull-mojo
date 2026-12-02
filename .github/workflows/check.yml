@@ -1,0 +1,45 @@
+name: Native package checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      os:
+        description: Native runner (or both)
+        type: choice
+        options: [all, ubuntu-24.04, macos-15]
+        default: all
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.os == 'ubuntu-24.04' && '["ubuntu-24.04"]' || inputs.os == 'macos-15' && '["macos-15"]' || '["ubuntu-24.04", "macos-15"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: prefix-dev/setup-pixi@9dabb60412d3d2d967a8d682f7ce01317af40514
+        with:
+          pixi-version: v0.81.0
+      - run: pixi run --locked python tests/release_contracts.py
+      - run: pixi run --locked package
+      - run: pixi run --locked verify-package
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: qhull-mojo-${{ matrix.os }}
+          path: |
+            .build/packages/**/qhull-mojo-*.conda
+            .build/verified-*.json
+          retention-days: 3
+          if-no-files-found: warn
+          include-hidden-files: true

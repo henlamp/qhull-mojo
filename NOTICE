@@ -1,0 +1,13 @@
+qhull-mojo includes Qhull, Copyright (c) 1993-2020 C.B. Barber and The
+Geometry Center, University of Minnesota. See COPYING.txt.
+
+henlamp adapted the reentrant Qhull library to Mojo in November–December 2026,
+retaining its algorithms and C interface. The original source is available
+at https://github.com/qhull/qhull and http://www.qhull.org.
+
+Build tools, tests and the Mojo consumer interface are licensed
+under Apache-2.0; see LICENSE-APACHE.
+The Modular compiler and runtime are separately installed dependencies.
+Mojo source licensing: https://github.com/modular/modular/blob/main/LICENSE
+The pinned compiler distribution carries the Modular MAX Community License:
+https://www.modular.com/legal/max-license-august-2026

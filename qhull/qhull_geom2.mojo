@@ -7,7 +7,7 @@ from qhull_errors import QhullFailure
 from std.collections import Array
 from std.ffi import external_call
 from std.math import sqrt
-from raw import load, store
+from raw import guarded_div, load, store
 from qhull import cstr, errexit, f64, fprintf, i32, ptr, set_f64, set_i32, set_ptr, set_u32, u32, \
     flag, set_flag, out_ptr, out_at, out_addr, RealOut, BoolOut, SetOut, qh_free, qh_malloc
 from qhull_layout import *
@@ -827,7 +827,7 @@ def maxsimplex(qh: UInt64, dim: Int32, maxpoints: UInt64, points: UInt64, numpoi
         var targetdet = prevdet * f64(qh, QH_MAXwidth)
         var mindet = 10 * RATIOmaxsimplex * targetdet
         if maxdet > 0.0:
-            ratio = maxdet / targetdet
+            ratio = guarded_div(maxdet, targetdet)
             if ratio < RATIOmaxsimplex:
                 maybe_falsenarrow = True
         if not maxpoint or maxnearzero or maybe_falsenarrow:

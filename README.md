@@ -1,35 +1,30 @@
 # qhull-mojo
 
-Reentrant [Qhull](https://www.qhull.org/) in Mojo. Convex hulls, Delaunay
-triangulation, Voronoi diagrams and halfspace intersection via the C ABI,
-with an owning Mojo convex-hull API.
+Reentrant [Qhull](https://www.qhull.org/) in Mojo. Native convex hulls,
+with a C ABI for Delaunay triangulation, Voronoi diagrams and halfspace intersection.
 
 Mojo 1.2.0 · Apple Silicon (macOS 15+) · Linux x86-64 (glibc 2.34+, AVX).
 
-## Build
+## Install
 
-```sh
-pixi install --locked
-pixi run --locked package
-pixi run --locked verify-package
-```
-
-## Install locally
-
-Consumer `pixi.toml` (replace the local channel path):
+Conda packages are available from [GitHub Releases](https://github.com/henlamp/qhull-mojo/releases).
+For installation via modular-community (once the recipe is merged), create a `pixi.toml`:
 
 ```toml
 [workspace]
 name = "hull-example"
-channels = ["file:///path/to/qhull-mojo/.build/packages", "https://conda.modular.com/max", "conda-forge"]
+channels = ["https://repo.prefix.dev/modular-community", "https://conda.modular.com/max", "conda-forge"]
 platforms = [{ name = "apple-silicon", platform = "osx-arm64", macos = "15.0" }]
 
 [dependencies]
 qhull-mojo = "==0.1.0"
 ```
 
-On Linux, set `platforms = [{ name = "linux-x86", platform = "linux-64", glibc = "2.34" }]`.
-Run `pixi install`. Python is used only by the development and test tools.
+On Linux, use `platforms = [{ name = "linux-x86", platform = "linux-64", glibc = "2.34" }]`.
+Run `pixi install`.
+
+Until the community package is available, build locally (see below) and replace
+the community channel with `file:///path/to/qhull-mojo/.build/packages`.
 
 ## Example
 
@@ -50,34 +45,33 @@ pixi run qhull-mojo-build hull.mojo -o hull
 pixi run ./hull
 ```
 
-Output: `4 0.16666666666666669`.
-
 `convex_hull` accepts flat Float64 coordinates in 2–32 dimensions and returns
-owned vertex/facet indices, area and volume. Facet winding is unspecified;
-invalid, degenerate or unrepresentable inputs raise an error.
-Create a `HullWorkspace` once for repeated `workspace.convex_hull(points, dimension)` calls.
-For independent hulls, use `convex_hulls(clouds, dimension, workers=4)`;
-results retain input order. The default is one CPU worker.
+owned vertex/facet indices, area and volume. Invalid hulls raise an error;
+facet winding is unspecified.
+
+Use `HullWorkspace` for repeated computations and
+`convex_hulls(clouds, dimension, workers=4)` for independent CPU batches in input order.
 
 ## C ABI
 
-Use `pkg-config --cflags --libs qhull-mojo`. For static linking, use
+Link with `pkg-config --cflags --libs qhull-mojo`. For static linking, use
 `pkg-config --static --libs qhull-mojo` and replace `-lqhull_mojo_r` with
 the installed `lib/qhull-mojo/libqhull_mojo_r.a`.
-The default library keeps internal callbacks local and the Mojo API can
-coexist with original Qhull.
+For upstream `libqhullcpp` and custom C callbacks, use
+`pkg-config --cflags --libs qhull-mojo-callbacks` instead. Do not mix the two
+archives or another Qhull ABI in the same executable.
 
-For applications that replace Qhull's C callbacks (including upstream
-`libqhullcpp`), link the separate static archive via
-`pkg-config --cflags --libs qhull-mojo-callbacks`. Its weak defaults allow
-replacements at link time. Do not mix the two archives or another Qhull ABI
-in the same executable.
+## Build and test
 
-## Testing
+```sh
+pixi install --locked
+pixi run --locked test
+pixi run --locked package
+pixi run --locked verify-package
+```
 
-`pixi run --locked test` checks the pinned C reference, C++ wrapper, layouts,
-diagnostics, mesh construction and concurrent hulls.
-Package builds verify `conda.recipe/build-lock.json` and test a fresh installation.
+Tests compare the pinned C reference and upstream C++ wrapper. Package builds
+verify the dependency lock and test a fresh installation.
 
 ## License
 

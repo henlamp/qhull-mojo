@@ -17,7 +17,7 @@ channels = ["https://repo.prefix.dev/modular-community", "https://conda.modular.
 platforms = [{ name = "apple-silicon", platform = "osx-arm64", macos = "15.0" }]
 
 [dependencies]
-qhull-mojo = "==0.1.0"
+qhull-mojo = "==0.1.1"
 ```
 
 On Linux, use `platforms = [{ name = "linux-x86", platform = "linux-64", glibc = "2.34" }]`.

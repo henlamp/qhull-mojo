@@ -7,8 +7,8 @@ Mojo 1.2.0 · Apple Silicon (macOS 15+) · Linux x86-64 (glibc 2.34+, AVX).
 
 ## Install
 
-Conda packages are available from [GitHub Releases](https://github.com/henlamp/qhull-mojo/releases).
-For installation via modular-community (once the recipe is merged), create a `pixi.toml`:
+Install `qhull-mojo` with Pixi from [Modular Community](https://prefix.dev/channels/modular-community).
+Create a `pixi.toml`:
 
 ```toml
 [workspace]
@@ -22,9 +22,6 @@ qhull-mojo = "==0.1.1"
 
 On Linux, use `platforms = [{ name = "linux-x86", platform = "linux-64", glibc = "2.34" }]`.
 Run `pixi install`.
-
-Until the community package is available, build locally (see below) and replace
-the community channel with `file:///path/to/qhull-mojo/.build/packages`.
 
 ## Example
 

@@ -10,7 +10,7 @@ source:
 
 build:
   number: 0
-  string: mojo120_0
+  string: mojo130_0
   skip: not ((osx and arm64) or (linux and x86_64))
   script:
     - export MODULAR_LIB="$PREFIX/lib"
@@ -29,15 +29,15 @@ build:
 requirements:
   build:
     - python ==3.12.13
-    - mojo-compiler ==1.2.0
+    - mojo-compiler ==1.3.0
     - c-compiler ==2.0.0
     - cxx-compiler ==2.0.0
     - if: linux
       then: [sysroot_linux-64 ==2.34, patchelf ==0.19.3, cmake ==4.4.5]
   host:
-    - mojo-compiler ==1.2.0
+    - mojo-compiler ==1.3.0
   run:
-    - mojo-compiler ==1.2.0
+    - mojo-compiler ==1.3.0
     - if: osx
       then: __osx >=15.0
     - if: linux

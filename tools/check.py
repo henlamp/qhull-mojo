@@ -80,15 +80,17 @@ def check(lib, source, work):
         raise RuntimeError(f"C ABI mismatch: missing={sorted(wanted-actual)}, extra={sorted(actual-wanted)}")
     bins = {}
     libraries = {"reference": reference / filename, "mojo": candidate}
-    # Make the upstream example deterministic at its existing seed callsites;
+    # Make the upstream programs deterministic at their existing seed callsites
+    # and at the state testqset_r reads without setting it (ANNOTATEoutput);
     # do not change system clocks, interpose libc, or disable ASLR.
     seeded = {}
-    for name, count in (("user_eg", 2), ("user_eg2", 1)):
+    for name, count, text, fixed in (("user_eg", 2, "(int)time(NULL)", "1729"), ("user_eg2", 1, "(int)time(NULL)", "1729"),
+                                     ("testqset_r", 1, "qhT qh_qh;", "qhT qh_qh= {0};")):
         original = (source / "src" / PROGRAMS[name]).read_text()
-        if original.count("(int)time(NULL)") != count:
-            raise ValueError("Pinned upstream example seed callsites changed")
+        if original.count(text) != count:
+            raise ValueError(f"Pinned upstream program {name} changed")
         seeded[name] = work / f"{name}_seeded.c"
-        seeded[name].write_text(original.replace("(int)time(NULL)", "1729"))
+        seeded[name].write_text(original.replace(text, fixed))
     for kind, directory in [("reference", reference), ("mojo", lib)]:
         target = work / kind / "bin"
         target.mkdir(parents=True, exist_ok=True)

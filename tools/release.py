@@ -94,7 +94,7 @@ def inspect(artifact, subdir):
         metadata = json.loads((directory / "info/index.json").read_text())
         if (metadata["name"], metadata["version"], metadata["build"], metadata["subdir"]) != ("qhull-mojo", VERSION, BUILD_STRING, subdir):
             raise ValueError("Unexpected package metadata")
-        if ("mojo-compiler ==1.2.0" not in metadata["depends"]
+        if ("mojo-compiler ==1.3.0" not in metadata["depends"]
                 or any(p.split()[0] in {"python", "libffi"} for p in metadata["depends"])
                 or metadata["license"] != RECIPE_DATA["about"]["license"]):
             raise ValueError("Unexpected package runtime dependencies or license")

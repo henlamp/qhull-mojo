@@ -5,7 +5,7 @@ from std.collections import Array
 from std.math import isfinite
 from std.sys.info import size_of, simd_width_of
 from std.memory import Pointer
-from raw import load, store
+from raw import at, load, store
 from qhull import f64, i32, ptr, set_u32, cstr, out_ptr
 from qhull_layout import (QH_SIZE, QH_NOerrexit, QH_facet_list, QH_vertex_list,
                           QH_num_vertices, QH_num_facets, QH_totarea, QH_totvol,
@@ -50,11 +50,11 @@ struct Workspace(TrivialRegisterPassable):
 
 
 def record(handle: UInt64) -> Pointer[Record, MutUntrackedOrigin]:
-    return Pointer[Record, MutUntrackedOrigin](unsafe_from_address=Int(handle))
+    return at[Record](handle)
 
 
 def workspace(handle: UInt64) -> Pointer[Workspace, MutUntrackedOrigin]:
-    return Pointer[Workspace, MutUntrackedOrigin](unsafe_from_address=Int(handle))
+    return at[Workspace](handle)
 
 
 @export("qhm_free")
@@ -149,7 +149,7 @@ def validate_points(points: UInt64, count: Int32, dim: Int32) -> Int:
     var size = Int(count) * Int(dim)
     comptime width = simd_width_of[DType.uint64]()
     comptime exponent = UInt64(0x7FF0000000000000)
-    var source = Pointer[UInt64, MutUntrackedOrigin](unsafe_from_address=Int(points))
+    var source = at[UInt64](points)
     var mask = SIMD[DType.uint64, width](exponent)
     var i = 0
     while i + width <= size:
@@ -312,7 +312,7 @@ def run_batch(task: BatchTask):
 
 
 def batch_worker(raw: UInt64) -> UInt64:
-    run_batch(Pointer[BatchTask, MutUntrackedOrigin](unsafe_from_address=Int(raw))[])
+    run_batch(at[BatchTask](raw)[])
     return 0
 
 
@@ -330,7 +330,7 @@ def qhm_batch_compute(points: UInt64, counts: UInt64, results: UInt64, statuses:
     if not task_storage:
         run_batch(serial)
         return
-    var tasks = Pointer[BatchTask, MutUntrackedOrigin](unsafe_from_address=Int(task_storage))
+    var tasks = at[BatchTask](task_storage)
     var threads = Array[UInt64, MAX_WORKERS](fill=0)
     for i in range(n):
         tasks[unsafe_offset=i] = BatchTask(points, counts, results, statuses, dimension, count, i, n)

@@ -2,16 +2,16 @@
 # SPDX-License-Identifier: Apache-2.0
 """Access the target libc's process-wide standard streams."""
 from std.ffi import external_call
-from std.memory import Pointer
 from std.sys import CompilationTarget
 from raw import load
 
 comptime VERSION: StaticString = "2020.2.r 2023/01/02"
 comptime VERSION2: StaticString = "qhull_r 8.1-alpha3 (2020.2.r 2023/01/02)"
-comptime CPtr = Pointer[UInt8, MutUntrackedOrigin]
+comptime CPtr = UInt64
+"""A C pointer as a variadic call passes it: the address, 0 for NULL."""
 
 def cptr[T: Intable](value: T) -> CPtr:
-    return CPtr(unsafe_from_address=Int(value))
+    return CPtr(Int(value))
 
 def cformat(text: StaticString) -> CPtr:
     return cptr(Int(text.unsafe_ptr()))

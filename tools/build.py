@@ -51,7 +51,8 @@ def compile_objects(output, mojo, mojo_flags, mojo_units, cc, c_flags, c_units):
     objects = []
     for path in mojo_units:
         obj = output / (path.stem + ".o")
-        run(mojo, *mojo_flags, path, "-o", obj)
+        # Mojo keeps the source path of a failed check's message as it is given.
+        run(mojo, *mojo_flags, path.relative_to(ROOT), "-o", obj, cwd=ROOT)
         objects.append(obj)
     for path in c_units:
         obj = output / (path.stem + "_c.o")
@@ -88,7 +89,7 @@ def build(output, source):
                     if apple else ["--target-cpu=sandybridge", "--target-features=+avx,-avx2,-fma"])
     flags = ["build", "--Werror", "--fp-mode=contract=off", "--num-threads", "1",
              "--optimization-level", "3", "-D", "ASSERT=none", "--emit", "object",
-             "-I", ROOT / "qhull", *target_flags]
+             "-I", "qhull", *target_flags]
     c_flags = ["-O2", "-ffp-contract=off", "-fPIC", "-I", headers, "-I", prefix.parent / "include"]
     if apple:
         c_flags.append("-mmacosx-version-min=15.0")

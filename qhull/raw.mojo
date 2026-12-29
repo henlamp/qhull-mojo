@@ -6,6 +6,11 @@ from std.sys import CompilationTarget, inlined_assembly
 
 
 @inline(.always)
+def at[T: AnyType](address: UInt64) -> Pointer[T, MutUntrackedOrigin]:
+    return Pointer[T, MutUntrackedOrigin](unsafe_from_address=Int(address))
+
+
+@inline(.always)
 def load[T: TrivialRegisterPassable](address: UInt64, index: Int = 0) -> T:
     return Pointer[T, MutUntrackedOrigin](unsafe_from_address=Int(address))[unsafe_offset=index]
 

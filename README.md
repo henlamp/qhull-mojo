@@ -3,7 +3,7 @@
 Reentrant [Qhull](https://www.qhull.org/) in Mojo. Native convex hulls,
 with a C ABI for Delaunay triangulation, Voronoi diagrams and halfspace intersection.
 
-Mojo 1.2.0 · Apple Silicon (macOS 15+) · Linux x86-64 (glibc 2.34+, AVX).
+Mojo 1.3.0 · Apple Silicon (macOS 15+) · Linux x86-64 (glibc 2.34+, AVX).
 
 ## Install
 

@@ -3,7 +3,7 @@
 """Compile a consumer against the installed Qhull library."""
 from std.collections import ImmSpan, List, Optional
 from std.ffi import CStringSpan, c_int, external_call
-from std.origin import ImmutAnyOrigin
+from std.origin import ImmAnyOrigin
 from std.os import setenv
 from std.os.path import dirname, join, realpath
 from std.sys import CompilationTarget, argv
@@ -32,11 +32,11 @@ def executable_prefix() raises -> String:
 
 def execute(var command: List[String]) raises:
     # Keep every argument alive across execvp; no shell expansion.
-    var pointers = List[Optional[CStringSpan[ImmutAnyOrigin]]](
+    var pointers = List[Optional[CStringSpan[ImmAnyOrigin]]](
         length=len(command) + 1, fill={}
     )
     for i in range(len(command)):
-        pointers[i] = rebind[CStringSpan[ImmutAnyOrigin]](
+        pointers[i] = rebind[CStringSpan[ImmAnyOrigin]](
             command[i].as_c_string_span()
         )
     _ = external_call["execvp", c_int](

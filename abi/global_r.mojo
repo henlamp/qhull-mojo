@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: LicenseRef-Qhull
 """C ABI exports for qhull_global."""
 from qhull_errors import jump_failure
-from qhull import out_at
+from qhull import maybe_at
 from qhull_global import appendprint, checkflags, clear_outputflags, clock, freebuffers, freebuild, freeqhull, \
     init_A, init_B, init_qhull_command, initflags, initqhull_buffers, initqhull_globals, initqhull_mem, \
     initqhull_outputflags, initqhull_start, initqhull_start2, initthresholds, lib_check, option, zero
@@ -157,7 +157,7 @@ def qh_lib_check(qhullLibraryType: Int32, qhTsize: Int32, vertexTsize: Int32, ri
 @export("qh_option")
 def qh_option(qh: UInt64, opt: UInt64, i: UInt64, r: UInt64) abi("C"):
     try:
-        option(qh, opt, out_at[Int32](i), out_at[Float64](r))
+        option(qh, opt, maybe_at[Int32](i), maybe_at[Float64](r))
     except failure:
         jump_failure(failure)
 

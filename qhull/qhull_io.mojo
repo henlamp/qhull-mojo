@@ -122,9 +122,9 @@ def produce_output2(qh: UInt64) raises QhullFailure:
     allstatistics(qh)
     if (u32(qh, QH_PRINTprecision) and not u32(qh, QH_MERGING)
             and (f64(qh, QH_JOGGLEmax) > REALmax / 2 or u32(qh, QH_RERUN))):
-        printstats(qh, ferr(qh), Int(i32(qh, QH_qhstat + QHSTAT_precision)), out_at[Int32](0))
+        printstats(qh, ferr(qh), Int(i32(qh, QH_qhstat + QHSTAT_precision)), None)
     if u32(qh, QH_VERIFYoutput) and (zval_(qh, Zridge) > 0 or zval_(qh, Zridgemid) > 0):
-        printstats(qh, ferr(qh), Int(i32(qh, QH_qhstat + QHSTAT_vridges)), out_at[Int32](0))
+        printstats(qh, ferr(qh), Int(i32(qh, QH_qhstat + QHSTAT_vridges)), None)
     if u32(qh, QH_PRINTstatistics):
         printstatistics(qh, ferr(qh), cstr(""))
         mem_statistics(qh, ferr(qh))
@@ -938,7 +938,7 @@ def printafacet(qh: UInt64, fp: UInt64, format: Int32, facet: UInt64, printall: 
             printfacetNvertex_nonsimplicial(qh, fp, facet, id, format)
     elif format == PRINTinner:
         var innerplane = Array[Float64, 1](fill=0)
-        outerinner(qh, facet, out_at[Float64](0), out_ptr(innerplane))
+        outerinner(qh, facet, None, out_ptr(innerplane))
         printafacet_norm(qh, fp, facet, f64(facet, FACET_offset) - innerplane[0])
     elif format == PRINTmerges:
         fprintf(qh, 9016, cptr(fp), cformat("%d\n"), Int32(nummerge(facet)))
@@ -946,7 +946,7 @@ def printafacet(qh: UInt64, fp: UInt64, format: Int32, facet: UInt64, printall: 
         printafacet_norm(qh, fp, facet, f64(facet, FACET_offset))
     elif format == PRINTouter:
         var outerplane = Array[Float64, 1](fill=0)
-        outerinner(qh, facet, out_ptr(outerplane), out_at[Float64](0))
+        outerinner(qh, facet, out_ptr(outerplane), None)
         printafacet_norm(qh, fp, facet, f64(facet, FACET_offset) - outerplane[0])
     elif format == PRINTmathematica or format == PRINTmaple:  # either 2 or 3-d by qh_printbegin
         var notfirst = i32(qh, QH_printoutvar)
@@ -2112,7 +2112,7 @@ def printfacetridges(qh: UInt64, fp: UInt64, facet: UInt64) raises QhullFailure:
                 set_flag(ridge, RIDGE_seen_BIT, True)
                 printridge(qh, fp, ridge)
                 numridges += 1
-                ridge = nextridge3d(ridge, facet, out_at[UInt64](0))
+                ridge = nextridge3d(ridge, facet, None)
         else:
             var neighborp = first_(ptr(facet, FACET_neighbors))
             while load[UInt64](neighborp):
@@ -3329,7 +3329,7 @@ def skipfacet(qh: UInt64, facet: UInt64) -> Bool:
         return not flag(facet, FACET_good_BIT)
     elif not ptr(facet, FACET_normal):
         return True
-    return not inthresholds(qh, ptr(facet, FACET_normal), out_at[Float64](0))
+    return not inthresholds(qh, ptr(facet, FACET_normal), None)
 
 
 def skipfilename(qh: UInt64, filename: UInt64) raises QhullFailure -> UInt64:

@@ -13,7 +13,7 @@ from std.collections import Array
 from std.math import sqrt
 from raw import load, store
 from qhull import cstr, errexit, f64, fprintf, fprintf_stderr, i32, ptr, qh_exit, set_f64, set_i32, \
-    set_u32, u32, flag, set_flag, bits, out_ptr, out_addr, IntOut, RealOut
+    set_u32, u32, flag, set_flag, bits, out_ptr, out_addr, IntOut, RealOut, MaybeInt
 from qhull_layout import *
 from qhull_set import elem_addr, set_size
 from qhull_geom import distplane_value, getangle
@@ -675,7 +675,7 @@ def printstatlevel(qh: UInt64, fp: UInt64, id: Int) raises QhullFailure:
     fprintf(qh, 9366, cptr(fp), cformat(" %s\n"), cptr(stat_doc(qh, id)))
 
 
-def printstats(qh: UInt64, fp: UInt64, idx: Int, nextindex_out: IntOut) raises QhullFailure:
+def printstats(qh: UInt64, fp: UInt64, idx: Int, nextindex_out: MaybeInt) raises QhullFailure:
     """qh_printstats: the statistics of the zdoc group at idx; *nextindex (if not NULL) the next zdoc."""
     var nextindex = out_addr(nextindex_out)
     var nexti = Array[Int32, 1](fill=0)

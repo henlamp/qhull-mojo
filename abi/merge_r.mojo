@@ -21,7 +21,7 @@ from qhull_merge import (all_merges, all_vertexmerges, appendmergeset, appendver
                          test_vneighbors, tracemerge, tracemerging, updatetested, vertexridges, vertexridges_facet,
                          willdelete)
 from qhull_poly import bool_u32
-from qhull import out_at
+from qhull import out_at, maybe_at
 from raw import load
 
 
@@ -36,7 +36,7 @@ def qh_all_merges(qh: UInt64, othermerge_in: UInt32, vneighbors: UInt32) abi("C"
 @export("qh_all_vertexmerges")
 def qh_all_vertexmerges(qh: UInt64, apexpointid: Int32, facet: UInt64, retryfacet: UInt64) abi("C"):
     try:
-        all_vertexmerges(qh, apexpointid, facet, out_at[UInt64](retryfacet))
+        all_vertexmerges(qh, apexpointid, facet, maybe_at[UInt64](retryfacet))
     except failure:
         jump_failure(failure)
 
@@ -409,7 +409,7 @@ def qh_mergecycle_vneighbors(qh: UInt64, samecycle: UInt64, newfacet: UInt64) ab
 def qh_mergefacet(qh: UInt64, facet1: UInt64, facet2: UInt64, mergetype: Int32, mindist: UInt64, maxdist: UInt64,
                   mergeapex: UInt32) abi("C"):
     try:
-        mergefacet(qh, facet1, facet2, mergetype, out_at[Float64](mindist), out_at[Float64](maxdist), mergeapex)
+        mergefacet(qh, facet1, facet2, mergetype, maybe_at[Float64](mindist), maybe_at[Float64](maxdist), mergeapex)
     except failure:
         jump_failure(failure)
 

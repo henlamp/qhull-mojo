@@ -16,7 +16,7 @@ from qhull_poly2 import (addfacetvertex, addhash, check_bestdist, check_maxout, 
                          printhashtable, printlists, replacefacetvertex, resetlists, setvoronoi_all, triangulate,
                          triangulate_facet, triangulate_link, triangulate_mirror, triangulate_null, vertexintersect,
                          vertexintersect_new, vertexsubset)
-from qhull import out_at
+from qhull import out_at, maybe_at
 
 
 @export("qh_addfacetvertex")
@@ -328,7 +328,7 @@ def qh_nextfacet2d(facet: UInt64, nextvertexp: UInt64) abi("C") -> UInt64:
 
 @export("qh_nextridge3d")
 def qh_nextridge3d(atridge: UInt64, facet: UInt64, vertexp: UInt64) abi("C") -> UInt64:
-    return nextridge3d(atridge, facet, out_at[UInt64](vertexp))
+    return nextridge3d(atridge, facet, maybe_at[UInt64](vertexp))
 
 
 @export("qh_opposite_vertex")

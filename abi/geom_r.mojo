@@ -6,7 +6,7 @@ from qhull_errors import jump_failure
 from qhull_geom import (backnormal, distplane, findbest, findbesthorizon, findbestnew, gausselim, getangle,
                         getcenter, getcentrum, getdistance, normalize2, projectpoint, setfacetplane,
                         sethyperplane_det, sethyperplane_gauss)
-from qhull import out_at
+from qhull import out_at, maybe_at
 
 
 @export("qh_distplane")
@@ -21,7 +21,7 @@ def qh_distplane(qh: UInt64, point: UInt64, facet: UInt64, dist: UInt64) abi("C"
 def qh_findbest(qh: UInt64, point: UInt64, startfacet: UInt64, bestoutside: UInt32, isnewfacets: UInt32,
                 noupper: UInt32, dist: UInt64, isoutside: UInt64, numpart: UInt64) abi("C") -> UInt64:
     try:
-        return findbest(qh, point, startfacet, bestoutside, isnewfacets, noupper, out_at[Float64](dist), out_at[UInt32](isoutside),
+        return findbest(qh, point, startfacet, bestoutside, isnewfacets, noupper, out_at[Float64](dist), maybe_at[UInt32](isoutside),
                         out_at[Int32](numpart))
     except failure:
         jump_failure(failure)
@@ -43,7 +43,7 @@ def qh_findbesthorizon(qh: UInt64, ischeckmax: UInt32, point: UInt64, startfacet
 def qh_findbestnew(qh: UInt64, point: UInt64, startfacet: UInt64, dist: UInt64, bestoutside: UInt32,
                    isoutside: UInt64, numpart: UInt64) abi("C") -> UInt64:
     try:
-        return findbestnew(qh, point, startfacet, out_at[Float64](dist), bestoutside, out_at[UInt32](isoutside),
+        return findbestnew(qh, point, startfacet, out_at[Float64](dist), bestoutside, maybe_at[UInt32](isoutside),
                            out_at[Int32](numpart))
     except failure:
         jump_failure(failure)

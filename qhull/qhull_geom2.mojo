@@ -9,7 +9,7 @@ from std.ffi import external_call
 from std.math import sqrt
 from raw import guarded_div, load, store
 from qhull import cstr, errexit, f64, fprintf, i32, ptr, set_f64, set_i32, set_ptr, set_u32, u32, \
-    flag, set_flag, out_ptr, out_at, out_addr, RealOut, BoolOut, SetOut, qh_free, qh_malloc
+    flag, set_flag, out_ptr, out_addr, RealOut, BoolOut, SetOut, qh_free, qh_malloc, MaybeReal
 from qhull_layout import *
 from qhull_libqhull import joggle_restart
 from qhull_global import option, opt_r
@@ -589,7 +589,7 @@ def gram_schmidt(qh: UInt64, dim: Int32, rows: UInt64) -> Bool:
     return True
 
 
-def inthresholds(qh: UInt64, normal: UInt64, angle: RealOut) -> Bool:
+def inthresholds(qh: UInt64, normal: UInt64, angle: MaybeReal) -> Bool:
     """qh_inthresholds: True if normal is within qh.lower_/upper_threshold; *angle (may be NULL)
     sums the threshold differences."""
     var within = True
@@ -644,7 +644,7 @@ def joggleinput(qh: UInt64) raises QhullFailure:
         errexit(qh, qh_ERRinput)
     # for some reason, using qh->ROTATErandom and qh_RANDOMseed does not repeat the run. Use 'TRn' instead
     var seed = Array[Int32, 1](fill=rand(qh))
-    option(qh, cstr("_joggle-seed"), out_ptr(seed), out_at[Float64](0))
+    option(qh, cstr("_joggle-seed"), out_ptr(seed), None)
     if tracing(qh, 0):
         fprintf(qh, 6, cptr(ferr(qh)), cformat("qh_joggleinput: joggle input by %4.4g with seed %d\n"), Float64(f64(qh, QH_JOGGLEmax)), Int32(seed[0]))
     var inputp = ptr(qh, QH_input_points)
@@ -902,7 +902,7 @@ def orientoutside(qh: UInt64, facet: UInt64) raises QhullFailure -> UInt32:
     return 0
 
 
-def outerinner(qh: UInt64, facet: UInt64, outerplane_out: RealOut, innerplane_out: RealOut) raises QhullFailure:
+def outerinner(qh: UInt64, facet: UInt64, outerplane_out: MaybeReal, innerplane_out: MaybeReal) raises QhullFailure:
     """qh_outerinner: the outer and inner planes of facet (or of all facets if NULL); either out
     pointer may be NULL."""
     var outerplane = out_addr(outerplane_out)

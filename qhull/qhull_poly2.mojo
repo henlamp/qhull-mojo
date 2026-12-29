@@ -9,7 +9,7 @@ from std.ffi import external_call
 from std.math import floor, sqrt
 from raw import load, store
 from qhull import cstr, errexit, f64, fprintf, i32, ptr, set_f64, set_i32, set_ptr, set_u32, u32, \
-    flag, set_flag, out_ptr, out_at, out_addr, RealOut, IntOut, BoolOut, SetOut, QHMEM_FERR
+    flag, set_flag, out_ptr, out_at, out_addr, RealOut, IntOut, BoolOut, SetOut, QHMEM_FERR, MaybeSet
 from qhull_layout import *
 from qhull_libqhull import addpoint, errexit2, joggle_restart, partitionall, partitioncoplanar
 from qhull_geom2 import detroundoff, detsimplex, facetcenter, findgooddist, inthresholds, maxmin, maxouter, \
@@ -1172,8 +1172,8 @@ def findbestfacet(qh: UInt64, point: UInt64, bestoutside: UInt32, bestdist_out: 
     if load[Float64](bestdist) < -f64(qh, QH_DISTround):
         bestfacet = findfacet_all(qh, point, 0, bestdist_out, isoutside_out, out_ptr(numpart))
         totpart[0] += numpart[0]
-        if (isoutside and load[UInt32](isoutside) != 0 and bestoutside != 0) or (
-            isoutside and load[UInt32](isoutside) == 0 and flag(bestfacet, FACET_upperdelaunay_BIT)
+        if (load[UInt32](isoutside) != 0 and bestoutside != 0) or (
+            load[UInt32](isoutside) == 0 and flag(bestfacet, FACET_upperdelaunay_BIT)
         ):
             bestfacet = findbest(qh, point, bestfacet, bestoutside, 0, bestoutside, bestdist_out, isoutside_out,
                                  out_ptr(totpart))
@@ -1535,7 +1535,7 @@ def initialhull(qh: UInt64, vertices: UInt64) raises QhullFailure:
         facet = ptr(facet, FACET_next)
     facet = ptr(qh, QH_facet_list)
     while facet and ptr(facet, FACET_next):
-        if checkflipped(qh, facet, out_at[Float64](0), ALL) == 0:
+        if checkflipped(qh, facet, None, ALL) == 0:
             if is_true(qh, QH_DELAUNAY) and not is_true(qh, QH_ATinfinity):
                 joggle_restart(qh, "initial Delaunay cocircular or cospherical")
                 if is_true(qh, QH_UPPERdelaunay):
@@ -1561,7 +1561,7 @@ def initialhull(qh: UInt64, vertices: UInt64) raises QhullFailure:
     if minangle < qh_MAXnarrow and not is_true(qh, QH_NOnarrow):
         var diff = Array[Float64, 1](fill=1.0 + minangle)
         set_u32(qh, QH_NARROWhull, 1)
-        option(qh, cstr("_narrow-hull"), out_at[Int32](0), out_ptr(diff))
+        option(qh, cstr("_narrow-hull"), None, out_ptr(diff))
         if minangle < qh_WARNnarrow and not is_true(qh, QH_RERUN) and is_true(qh, QH_PRINTprecision):
             printhelp_narrowhull(qh, ferr(qh), minangle)
     set_zval(qh, Zprocessed, i32(qh, QH_hull_dim) + 1)
@@ -1896,7 +1896,7 @@ def nearcoplanar(qh: UInt64) raises QhullFailure:
     elif not is_true(qh, QH_KEEPcoplanar) or not is_true(qh, QH_KEEPinside):
         var innerplane = Array[Float64, 1](fill=0)
         var dist: Float64 = 0
-        outerinner(qh, UInt64(0), out_at[Float64](0), out_ptr(innerplane))
+        outerinner(qh, UInt64(0), None, out_ptr(innerplane))
         if f64(qh, QH_JOGGLEmax) < REALmax / 2:
             innerplane[0] -= f64(qh, QH_JOGGLEmax) * sqrt(Float64(i32(qh, QH_hull_dim)))
         var numpart: Int32 = 0
@@ -1963,7 +1963,7 @@ def nextfacet2d(facet: UInt64, nextvertexp_out: SetOut) -> UInt64:
         nextfacet = elem(ptr(facet, FACET_neighbors), 1)
     return nextfacet
 
-def nextridge3d(atridge: UInt64, facet: UInt64, vertexp_out: SetOut) -> UInt64:
+def nextridge3d(atridge: UInt64, facet: UInt64, vertexp_out: MaybeSet) -> UInt64:
     """qh_nextridge3d: the next ridge and vertex of a 3-d facet in qh_ORIENTclock order."""
     var vertexp = out_addr(vertexp_out)
     var atvertex: UInt64

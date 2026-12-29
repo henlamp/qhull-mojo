@@ -10,7 +10,7 @@ from qhull_errors import QhullFailure
 from std.collections import Array
 from raw import load, store
 from qhull import cstr, errexit, f64, fprintf, i32, ptr, set_f64, set_i32, set_ptr, set_u32, u32, \
-    flag, set_flag, bits, set_bits, out_ptr, out_at, out_addr, RealOut, IntOut, BoolOut, SetOut, QHMEM_ISTRACING
+    flag, set_flag, bits, set_bits, out_ptr, out_at, out_addr, RealOut, IntOut, BoolOut, SetOut, QHMEM_ISTRACING, MaybeReal, MaybeSet
 from qhull_layout import *
 from qhull_libqhull import SECticks, buildtracing, cpu_clock, errexit2, local_tm, partitioncoplanar, partitionvisible, \
     printsummary
@@ -271,7 +271,7 @@ def all_merges(qh: UInt64, othermerge_in: UInt32, vneighbors: UInt32) raises Qhu
         printlists(qh)
 
 
-def all_vertexmerges(qh: UInt64, apexpointid: Int32, facet: UInt64, retryfacet: SetOut) raises QhullFailure:
+def all_vertexmerges(qh: UInt64, apexpointid: Int32, facet: UInt64, retryfacet: MaybeSet) raises QhullFailure:
     """qh_all_vertexmerges: merges all pinched vertices of qh.vertex_mergeset; updates *retryfacet."""
     var numpoints = Array[Int32, 1](fill=0)
     var retryp = out_addr(retryfacet)
@@ -1616,7 +1616,7 @@ def merge_degenredundant(qh: UInt64) raises QhullFailure -> Int32:
                 continue
             if tracing(qh, 2):
                 fprintf(qh, 2025, cptr(ferr(qh)), cformat("qh_merge_degenredundant: merge redundant f%d into f%d (arg f%d)\n"), Int32(facet_id(facet1)), Int32(facet_id(facet3)), Int32(facet_id(facet2)))
-            mergefacet(qh, facet1, facet3, mergetype, out_at[Float64](0), out_at[Float64](0), bool_u32(not MERGEapex))
+            mergefacet(qh, facet1, facet3, mergetype, None, None, bool_u32(not MERGEapex))
             nummerges += 1
         else:
             var size = set_size(qh, ptr(facet1, FACET_neighbors))
@@ -1889,7 +1889,7 @@ def mergecycle_all(qh: UInt64, facetlist: UInt64, wasmerge: BoolOut) raises Qhul
                 if vertex != apex:
                     set_flag(vertex, VERTEX_delridge_BIT, True)
             set_ptr(horizon, FACET_f, 0)
-            mergefacet(qh, facet, horizon, MRGcoplanarhorizon, out_at[Float64](0), out_at[Float64](0),
+            mergefacet(qh, facet, horizon, MRGcoplanarhorizon, None, None,
                        bool_u32(MERGEapex))
         else:
             var samecycle = facet
@@ -2173,7 +2173,7 @@ def mergetype_name(mergetype: Int32) -> UInt64:
     return cstr("none")
 
 
-def mergefacet(qh: UInt64, facet1: UInt64, facet2: UInt64, mergetype: Int32, mindist: RealOut, maxdist: RealOut,
+def mergefacet(qh: UInt64, facet1: UInt64, facet2: UInt64, mergetype: Int32, mindist: MaybeReal, maxdist: MaybeReal,
                mergeapex: UInt32) raises QhullFailure:
     """qh_mergefacet: merges facet1 into facet2 (mindist/maxdist both NULL or both set)."""
     var traceonce = False

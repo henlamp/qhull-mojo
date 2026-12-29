@@ -12,7 +12,7 @@ from qhull_geom2 import (copypoints, crossproduct, determinant, detjoggle, detma
                          setdelaunay, sethalfspace, sethalfspace_all, sharpnewfacets, vertex_bestdist,
                          vertex_bestdist2, voronoi_center)
 from qhull_poly import bool_u32
-from qhull import out_at
+from qhull import out_at, maybe_at
 
 
 @export("qh_copypoints")
@@ -161,7 +161,7 @@ def qh_gram_schmidt(qh: UInt64, dim: Int32, rows: UInt64) abi("C") -> UInt32:
 
 @export("qh_inthresholds")
 def qh_inthresholds(qh: UInt64, normal: UInt64, angle: UInt64) abi("C") -> UInt32:
-    return bool_u32(inthresholds(qh, normal, out_at[Float64](angle)))
+    return bool_u32(inthresholds(qh, normal, maybe_at[Float64](angle)))
 
 
 @export("qh_joggleinput")
@@ -225,7 +225,7 @@ def qh_orientoutside(qh: UInt64, facet: UInt64) abi("C") -> UInt32:
 @export("qh_outerinner")
 def qh_outerinner(qh: UInt64, facet: UInt64, outerplane: UInt64, innerplane: UInt64) abi("C"):
     try:
-        outerinner(qh, facet, out_at[Float64](outerplane), out_at[Float64](innerplane))
+        outerinner(qh, facet, maybe_at[Float64](outerplane), maybe_at[Float64](innerplane))
     except failure:
         jump_failure(failure)
 

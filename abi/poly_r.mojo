@@ -8,7 +8,7 @@ from qhull_poly import (appendfacet, appendvertex, attachnewfacets, delfacet, de
                         facetintersect, gethash, getreplacement, makenewfacet, makenewplanes, makenew_nonsimplicial,
                         makenew_simplicial, matchneighbor, matchnewfacets, matchvertices, newfacet, newridge,
                         removefacet, removevertex, update_vertexneighbors, update_vertexneighbors_cone)
-from qhull import out_at
+from qhull import out_at, maybe_at
 
 
 @export("qh_appendfacet")
@@ -38,7 +38,7 @@ def qh_attachnewfacets(qh: UInt64) abi("C"):
 @export("qh_checkflipped")
 def qh_checkflipped(qh: UInt64, facet: UInt64, distp: UInt64, allerror: UInt32) abi("C") -> UInt32:
     try:
-        return checkflipped(qh, facet, out_at[Float64](distp), allerror)
+        return checkflipped(qh, facet, maybe_at[Float64](distp), allerror)
     except failure:
         jump_failure(failure)
     return 0

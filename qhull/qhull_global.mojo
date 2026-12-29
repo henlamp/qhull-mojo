@@ -11,8 +11,8 @@ from std.collections import Array
 from std.ffi import external_call
 from raw import load, store
 from qhull import cstr, errexit, f64, fprintf, fprintf_stderr, i32, ptr, qh_exit, qh_free, set_f64, \
-    set_i32, set_ptr, set_u32, u32, flag, set_flag, out_ptr, out_at, out_addr, RealOut, IntOut, QHMEM_FERR, \
-    QHMEM_LASTSIZE
+    set_i32, set_ptr, set_u32, u32, flag, set_flag, out_ptr, out_at, out_addr, QHMEM_FERR, \
+    QHMEM_LASTSIZE, MaybeReal, MaybeInt, maybe_at
 from qhull_layout import *
 from qhull_geom import fabs_, ferr, fmax_, qh_IDnone
 from qhull_geom2 import REALmin, gram_schmidt, projectinput, rotateinput, scaleinput
@@ -83,7 +83,8 @@ comptime CharOut = Pointer[UInt8, MutAnyOrigin]
 
 @inline(.always)
 def c_(text: StaticString) -> UInt8:
-    return UInt8(ord(text))
+    """The one byte of an ASCII character."""
+    return text.as_bytes()[0]
 
 
 @inline(.always)
@@ -164,13 +165,13 @@ def strtol_t(s: UInt64, mut t: UInt64) -> Int32:
 
 
 @inline(.always)
-def no_int() -> IntOut:
-    return out_at[Int32](0)
+def no_int() -> MaybeInt:
+    return None
 
 
 @inline(.always)
-def no_real() -> RealOut:
-    return out_at[Float64](0)
+def no_real() -> MaybeReal:
+    return None
 
 
 @inline(.always)
@@ -182,13 +183,13 @@ def opt0(qh: UInt64, name: StaticString) raises QhullFailure:
 @inline(.always)
 def opt_r(qh: UInt64, name: StaticString, offset: Int) raises QhullFailure:
     """qh_option(qh, name, NULL, &qh->field) for the realT field at offset."""
-    option(qh, cstr(name), no_int(), out_at[Float64](qh + UInt64(offset)))
+    option(qh, cstr(name), no_int(), maybe_at[Float64](qh + UInt64(offset)))
 
 
 @inline(.always)
 def opt_i(qh: UInt64, name: StaticString, offset: Int) raises QhullFailure:
     """qh_option(qh, name, &qh->field, NULL) for the int field at offset."""
-    option(qh, cstr(name), out_at[Int32](qh + UInt64(offset)), no_real())
+    option(qh, cstr(name), maybe_at[Int32](qh + UInt64(offset)), no_real())
 
 
 def opt_li(qh: UInt64, name: StaticString, value: Int32) raises QhullFailure:
@@ -1913,7 +1914,7 @@ def lib_check(qhullLibraryType: Int32, qhTsize: Int32, vertexTsize: Int32, ridge
         qh_exit(last_errcode - 6200)  # can not use qh_errexit(), must be less than 255
 
 
-def option(qh: UInt64, opt: UInt64, i: IntOut, r: RealOut) raises QhullFailure:
+def option(qh: UInt64, opt: UInt64, i: MaybeInt, r: MaybeReal) raises QhullFailure:
     """qh_option: appends an option description to qh.qhull_options (no qh_errexit except for a long
     option)."""
     var buf = Array[UInt8, OPTIONbufsize](fill=0)
@@ -1923,12 +1924,12 @@ def option(qh: UInt64, opt: UInt64, i: IntOut, r: RealOut) raises QhullFailure:
         errexit(qh, qh_ERRqhull)
     var buflen: Int32 = 0
     buflen += external_call["snprintf", Int32, num_fixed_args=3](cptr(bufp), UInt64(OPTIONbufsize), cformat("  %s"), cptr(opt))
-    if out_addr(i):
+    if i:
         buflen += external_call["snprintf", Int32, num_fixed_args=3](cptr(bufp + UInt64(Int(buflen))),
-                                                           UInt64(OPTIONbufsize) - UInt64(Int(buflen)), cformat(" %d"), i[])
-    if out_addr(r):
+                                                           UInt64(OPTIONbufsize) - UInt64(Int(buflen)), cformat(" %d"), i.value()[])
+    if r:
         buflen += external_call["snprintf", Int32, num_fixed_args=3](cptr(bufp + UInt64(Int(buflen))),
-                                                           UInt64(OPTIONbufsize) - UInt64(Int(buflen)), cformat(" %2.2g"), r[])
+                                                           UInt64(OPTIONbufsize) - UInt64(Int(buflen)), cformat(" %2.2g"), r.value()[])
     set_i32(qh, QH_qhull_optionlen, i32(qh, QH_qhull_optionlen) + buflen)
     var options = qh + UInt64(QH_qhull_options)
     var remainder = Int32(Int64(UInt64(QHULL_OPTIONSsize) - UInt64(Int(strlen(options))))) - 1

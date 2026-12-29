@@ -10,7 +10,7 @@ from std.memory import Pointer
 from std.sys.info import simd_width_of
 from raw import load, store
 from qhull import cstr, errexit, f64, fprintf, i32, ptr, set_f64, set_i32, set_ptr, set_u32, u32, \
-    flag, set_flag, bits, out_ptr, out_at, out_addr, RealOut, IntOut, BoolOut
+    flag, set_flag, bits, out_ptr, out_at, out_addr, RealOut, IntOut, BoolOut, MaybeReal, MaybeBool, maybe_at
 from qhull_layout import *
 from qhull_libqhull import joggle_restart, printsummary
 from qhull_geom2 import divzero, maxabsval, orientoutside, pointdist, printmatrix, sharpnewfacets
@@ -169,10 +169,10 @@ def plane_distance(dim: Int, point: UInt64, facet: UInt64) -> Float64:
 
 
 @inline(.always)
-def distplane_impl[write_out: Bool](qh: UInt64, point: UInt64, facet: UInt64, dist_out: RealOut) raises QhullFailure -> Float64:
+def distplane_impl[write_out: Bool](qh: UInt64, point: UInt64, facet: UInt64, dist_out: MaybeReal) raises QhullFailure -> Float64:
     var d = plane_distance(Int(i32(qh, QH_hull_dim)), point, facet)
     comptime if write_out:
-        dist_out[] = d
+        dist_out.value()[] = d
     zinc_(qh, Zdistplane)
     var randomdist = is_true(qh, QH_RANDOMdist)
     if not randomdist and i32(qh, QH_IStracing) < 4:
@@ -180,14 +180,14 @@ def distplane_impl[write_out: Bool](qh: UInt64, point: UInt64, facet: UInt64, di
     if randomdist:
         var randr = random_int(qh)
         comptime if write_out:
-            d = dist_out[]
+            d = dist_out.value()[]
         d += (2.0 * randr / RANDOM_MAX - 1.0) * f64(qh, QH_RANDOMfactor) * f64(qh, QH_MAXabs_coord)
         comptime if write_out:
-            dist_out[] = d
+            dist_out.value()[] = d
     if i32(qh, QH_IStracing) >= 4:
         fprintf(qh, 8001, cptr(ferr(qh)), cformat("qh_distplane: "))
         comptime if write_out:
-            d = dist_out[]
+            d = dist_out.value()[]
         fprintf(qh, 8002, cptr(ferr(qh)), cformat(REAL_1), Float64(d))
         fprintf(qh, 8003, cptr(ferr(qh)), cformat("from p%d to f%d\n"), Int32(pointid(qh, point)), Int32(facet_id(facet)))
     return d
@@ -200,13 +200,13 @@ def distplane(qh: UInt64, point: UInt64, facet: UInt64, dist_out: RealOut) raise
 
 @inline(.always)
 def distplane_value(qh: UInt64, point: UInt64, facet: UInt64) raises QhullFailure -> Float64:
-    return distplane_impl[False](qh, point, facet, out_at[Float64](0))
+    return distplane_impl[False](qh, point, facet, None)
 
 
 # --- best facet for a point ---
 
 def findbest(qh: UInt64, point: UInt64, startfacet: UInt64, bestoutside: UInt32, isnewfacets: UInt32,
-             noupper: UInt32, dist_out: RealOut, isoutside_out: BoolOut, numpart_out: IntOut) raises QhullFailure -> UInt64:
+             noupper: UInt32, dist_out: RealOut, isoutside_out: MaybeBool, numpart_out: IntOut) raises QhullFailure -> UInt64:
     """qh_findbest: the best facet for point, by a directed search from startfacet."""
     var dist = out_addr(dist_out)
     var isoutside = out_addr(isoutside_out)
@@ -291,12 +291,12 @@ def findbest(qh: UInt64, point: UInt64, startfacet: UInt64, bestoutside: UInt32,
             if not bestfacet:
                 best[0] = -REALmax / 2
                 bestfacet = findbestnew(qh, point, ptr(qh, QH_newfacet_list), out_ptr(best), bestoutside,
-                                        out_at[UInt32](isoutside), out_ptr(numpartnew))
+                                        maybe_at[UInt32](isoutside), out_ptr(numpartnew))
                 testhorizon = False
             elif not is_true(qh, QH_findbest_notsharp) and best[0] < -f64(qh, QH_DISTround):
                 if sharpnewfacets(qh):
                     zinc_(qh, Zfindnewsharp)
-                    bestfacet = findbestnew(qh, point, bestfacet, out_ptr(best), bestoutside, out_at[UInt32](isoutside),
+                    bestfacet = findbestnew(qh, point, bestfacet, out_ptr(best), bestoutside, maybe_at[UInt32](isoutside),
                                             out_ptr(numpartnew))
                     testhorizon = False
                     set_u32(qh, QH_findbestnew, 1)
@@ -480,7 +480,7 @@ def scan_new_facets_dispatch(qh: UInt64, point: UInt64, startfacet: UInt64, visi
 
 
 def findbestnew(qh: UInt64, point: UInt64, startfacet: UInt64, dist_out: RealOut, bestoutside: UInt32,
-                isoutside_out: BoolOut, numpart_out: IntOut) raises QhullFailure -> UInt64:
+                isoutside_out: MaybeBool, numpart_out: IntOut) raises QhullFailure -> UInt64:
     """qh_findbestnew: the best new facet for point (all new facets, then their horizon)."""
     var dist = out_addr(dist_out)
     var isoutside = out_addr(isoutside_out)
@@ -847,7 +847,7 @@ def d_(rows: UInt64, p1: Int, p2: Int, axis: Int) -> Float64:
     return coord(row(rows, p1), axis) - coord(row(rows, p2), axis)
 
 
-def checkflipped(qh: UInt64, facet: UInt64, distp_out: RealOut, allerror: UInt32) raises QhullFailure -> UInt32:
+def checkflipped(qh: UInt64, facet: UInt64, distp_out: MaybeReal, allerror: UInt32) raises QhullFailure -> UInt32:
     """qh_checkflipped (poly_r.c): False (and sets f.flipped) if qh.interior_point is above the facet."""
     var distp = out_addr(distp_out)
     if flag(facet, FACET_flipped_BIT) and not distp:
@@ -996,7 +996,7 @@ def setfacetplane(qh: UInt64, facet: UInt64) raises QhullFailure:
         for k in range(dim):
             fprintf(qh, 8018, cptr(ferr(qh)), cformat("%2.2g "), Float64(coord(ptr(facet, FACET_normal), k)))
         fprintf(qh, 8019, cptr(ferr(qh)), cformat("\n"))
-    _ = checkflipped(qh, facet, out_at[Float64](0), 1)
+    _ = checkflipped(qh, facet, None, 1)
     if facet == ptr(qh, QH_tracefacet):
         set_i32(qh, QH_IStracing, oldtrace)
         printfacet(qh, ferr(qh), facet)

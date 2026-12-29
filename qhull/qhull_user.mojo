@@ -140,7 +140,7 @@ def errexit_impl(qh: UInt64, exitcode_in: Int32, facet: UInt64, ridge: UInt64) r
         var clock = UInt64(external_call["clock", Int64]())
         store[UInt64](qh + UInt64(QH_hulltime), clock - load[UInt64](qh + UInt64(QH_hulltime)))
     errprint(qh, cstr("ERRONEOUS"), facet, 0, ridge, 0)
-    option(qh, cstr("_maxoutside"), out_at[Int32](0), out_at[Float64](qh + UInt64(QH_MAXoutside)))
+    option(qh, cstr("_maxoutside"), None, maybe_at[Float64](qh + UInt64(QH_MAXoutside)))
     fprintf(qh, 8127, cptr(ferr(qh)), cformat("\nWhile executing: %s | %s\n"), cptr(addr(qh, QH_rbox_command)), cptr(addr(qh, QH_qhull_command)))
     fprintf(qh, 8128, cptr(ferr(qh)), cformat("Options selected for Qhull %s:\n%s\n"), cformat(VERSION), cptr(addr(qh, QH_qhull_options)))
     if i32(qh, QH_furthest_id) >= 0:
@@ -164,7 +164,7 @@ def errexit_impl(qh: UInt64, exitcode_in: Int32, facet: UInt64, ridge: UInt64) r
                 printstatistics(qh, ferr(qh), cstr("at error exit"))
                 mem_statistics(qh, ferr(qh))
         if u32(qh, QH_PRINTprecision):
-            printstats(qh, ferr(qh), Int(i32(qh, QH_qhstat + QHSTAT_precision)), out_at[Int32](0))
+            printstats(qh, ferr(qh), Int(i32(qh, QH_qhstat + QHSTAT_precision)), None)
     if not exitcode:
         exitcode = qh_ERRother
     elif exitcode == qh_ERRprec and not u32(qh, QH_PREmerge):

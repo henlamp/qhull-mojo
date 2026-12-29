@@ -9,7 +9,7 @@ from std.ffi import external_call
 from std.math import floor
 from raw import load, store
 from qhull import cstr, errexit, f64, fprintf, i32, ptr, set_f64, set_i32, set_ptr, set_u32, u32, \
-    flag, set_flag, out_ptr, out_at, out_addr, IntOut, SetOut, QHMEM_ISTRACING, QHMEM_TEMPSTACK
+    flag, set_flag, out_ptr, out_at, out_addr, IntOut, SetOut, QHMEM_ISTRACING, QHMEM_TEMPSTACK, maybe_at
 from qhull_layout import *
 from qhull_geom import dist_outside, distplane_value, facet_id, ferr, findbest, findbestnew, first_, getangle, getid_, is_true, \
     pointid, point_id, qh_IDnone
@@ -88,7 +88,7 @@ def qhull(qh: UInt64) raises QhullFailure:
                 set_u32(qh, QH_findbestnew, 0)
                 deletevisible(qh)
                 resetlists(qh, UInt32(0), qh_RESETvisible)
-            all_vertexmerges(qh, -1, UInt64(0), out_at[UInt64](0))
+            all_vertexmerges(qh, -1, UInt64(0), None)
             freemergesets(qh)
         if i32(qh, QH_TRACEpoint) == qh_IDunknown and i32(qh, QH_TRACElevel) > i32(qh, QH_IStracing):
             set_i32(qh, QH_IStracing, i32(qh, QH_TRACElevel))
@@ -214,7 +214,7 @@ def addpoint(qh: UInt64, furthest: UInt64, facet_in: UInt64, checkdist: Bool) ra
         return False
     resetlists(qh, UInt32(1), qh_RESETvisible)
     if ptr(qh, QH_facet_mergeset):
-        all_vertexmerges(qh, apexpointid, UInt64(0), out_at[UInt64](0))
+        all_vertexmerges(qh, apexpointid, UInt64(0), None)
         freemergesets(qh)
     if i32(qh, QH_STOPpoint) > 0 and i32(qh, QH_furthest_id) == i32(qh, QH_STOPpoint) - 1:
         return False
@@ -271,7 +271,7 @@ def build_withrestart_step(qh: UInt64, restart: Int32) raises QhullFailure -> Bo
     else:
         store[UInt8](qh + UInt64(QH_qhull_options) + UInt64(Int(i32(qh, QH_qhull_optionsiz))), 0)
         set_i32(qh, QH_qhull_optionlen, qh_OPTIONline)
-    option(qh, cstr("_run"), out_at[Int32](qh + UInt64(QH_build_cnt)), out_at[Float64](0))
+    option(qh, cstr("_run"), maybe_at[Int32](qh + UInt64(QH_build_cnt)), None)
     if i32(qh, QH_build_cnt) == i32(qh, QH_RERUN):
         set_i32(qh, QH_IStracing, i32(qh, QH_TRACElastrun))
         if (i32(qh, QH_TRACEpoint) != qh_IDnone or f64(qh, QH_TRACEdist) < REALmax / 2
@@ -1029,7 +1029,7 @@ def printsummary(qh: UInt64, fp: UInt64) raises QhullFailure:
             if flag(facet, FACET_visible_BIT):
                 set_flag(facet, FACET_good_BIT, False)
             elif flag(facet, FACET_good_BIT):
-                if ptr(facet, FACET_normal) and not inthresholds(qh, ptr(facet, FACET_normal), out_at[Float64](0)):
+                if ptr(facet, FACET_normal) and not inthresholds(qh, ptr(facet, FACET_normal), None):
                     set_flag(facet, FACET_good_BIT, False)
                 else:
                     numdelaunay += 1

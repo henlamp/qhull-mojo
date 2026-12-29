@@ -117,30 +117,49 @@ def set_bits(obj: UInt64, bit: Int, width: Int, value: UInt32):
 
 # C out-parameters (T*) that may point to a local of the caller. Mojo marks a call `tail` (the callee
 # touches no stack slot of its caller) unless an argument is a pointer of a tracked or any origin, so the
-# address of a local passed as a UInt64 is not seen as written by the callee: such parameters are
-# Pointer[T, MutAnyOrigin], and a function hands the address of its own local only through out_ptr.
-comptime RealOut = Pointer[Float64, MutAnyOrigin]
-comptime IntOut = Pointer[Int32, MutAnyOrigin]
-comptime BoolOut = Pointer[UInt32, MutAnyOrigin]
-comptime SetOut = Pointer[UInt64, MutAnyOrigin]
+# address of a local passed as a UInt64 is not seen as written by the callee: such parameters are an Out,
+# and a function hands the address of its own local only through out_ptr. One that C lets be NULL is a Maybe,
+# None for NULL.
+comptime Out[T: TrivialRegisterPassable] = Pointer[T, MutAnyOrigin]
+comptime Maybe[T: TrivialRegisterPassable] = Optional[Out[T]]
+comptime RealOut = Out[Float64]
+comptime IntOut = Out[Int32]
+comptime BoolOut = Out[UInt32]
+comptime SetOut = Out[UInt64]
+comptime MaybeReal = Maybe[Float64]
+comptime MaybeInt = Maybe[Int32]
+comptime MaybeBool = Maybe[UInt32]
+comptime MaybeSet = Maybe[UInt64]
 
 
 @inline(.always)
-def out_ptr[T: TrivialRegisterPassable, n: Int](mut cells: Array[T, n]) -> Pointer[T, MutAnyOrigin]:
+def out_ptr[T: TrivialRegisterPassable, n: Int](mut cells: Array[T, n]) -> Out[T]:
     """&cells[0] as an out-parameter."""
-    return Pointer[T, MutAnyOrigin](unsafe_from_address=Int(cells.unsafe_ptr()))
+    return Out[T](unsafe_from_address=Int(cells.unsafe_ptr()))
 
 
 @inline(.always)
-def out_at[T: TrivialRegisterPassable](address: UInt64) -> Pointer[T, MutAnyOrigin]:
-    """The out-parameter at address (not a local of the caller; NULL stays NULL)."""
-    return Pointer[T, MutAnyOrigin](unsafe_from_address=Int(address))
+def out_at[T: TrivialRegisterPassable](address: UInt64) -> Out[T]:
+    """The out-parameter at address (not a local of the caller), which is not NULL."""
+    return Out[T](unsafe_from_address=Int(address))
 
 
 @inline(.always)
-def out_addr[T: TrivialRegisterPassable](p: Pointer[T, MutAnyOrigin]) -> UInt64:
+def maybe_at[T: TrivialRegisterPassable](address: UInt64) -> Maybe[T]:
+    """The out-parameter at address (not a local of the caller), None for NULL."""
+    return Maybe[T](out_at[T](address)) if address else None
+
+
+@inline(.always)
+def out_addr[T: TrivialRegisterPassable](p: Out[T]) -> UInt64:
     """The address of an out-parameter."""
     return UInt64(Int(p))
+
+
+@inline(.always)
+def out_addr[T: TrivialRegisterPassable](p: Maybe[T]) -> UInt64:
+    """The address of an out-parameter, NULL for None."""
+    return UInt64(Int(p.value())) if p else 0
 
 
 @inline(.always)

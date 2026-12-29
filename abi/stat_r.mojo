@@ -7,7 +7,7 @@ from qhull_stat import (allstat_a, allstat_b, allstat_c, allstat_d, allstat_e, a
                         allstat_g, allstat_h, allstat_i, allstatistics, collectstatistics, initstatistics,
                         newstats, nostatistic, printallstatistics, printstatistics, printstatlevel, printstats,
                         stddev)
-from qhull import out_at
+from qhull import out_at, maybe_at
 
 
 @export("qh_allstatA")
@@ -115,7 +115,7 @@ def qh_printstatlevel(qh: UInt64, fp: UInt64, id: Int32) abi("C"):
 @export("qh_printstats")
 def qh_printstats(qh: UInt64, fp: UInt64, idx: Int32, nextindex: UInt64) abi("C"):
     try:
-        printstats(qh, fp, Int(idx), out_at[Int32](nextindex))
+        printstats(qh, fp, Int(idx), maybe_at[Int32](nextindex))
     except failure:
         jump_failure(failure)
 

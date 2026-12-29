@@ -93,6 +93,20 @@ struct HullWorkspace(Movable):
     def convex_hull(mut self, points: List[Float64], dimension: Int) raises -> Hull:
         return _compute_hull[True](points, dimension, self._handle)
 
+    def hull_inradius(mut self, points: List[Float64], dimension: Int) raises -> Float64:
+        """Largest inscribed ball radius centered at the origin, or 0 if outside/on boundary."""
+        return _compute_inradius[True](points, dimension, UInt64(0), self._handle)
+
+    def hull_inradius(
+        mut self, points: List[Float64], dimension: Int, center: List[Float64]
+    ) raises -> Float64:
+        """Largest inscribed ball radius centered at `center`, or 0 if outside/on boundary."""
+        if len(center) != dimension:
+            raise Error("Invalid center dimension")
+        return _compute_inradius[True](
+            points, dimension, UInt64(Int(center.unsafe_ptr())), self._handle
+        )
+
 
 struct _BatchOwners(Movable):
     var handles: List[UInt64]
@@ -111,6 +125,8 @@ def convex_hulls(clouds: List[List[Float64]], dimension: Int, workers: Int = 1) 
     if dimension < 2 or dimension > 32 or workers < 1 or workers > _MAX_WORKERS:
         raise Error("Invalid dimension or worker count")
     var count = len(clouds)
+    if count == 0:
+        return List[Hull]()
     var addresses = List[UInt64](capacity=count)
     var counts = List[Int32](capacity=count)
     for i in range(count):
@@ -128,3 +144,100 @@ def convex_hulls(clouds: List[List[Float64]], dimension: Int, workers: Int = 1) 
         owners.handles[i] = 0
         hulls.append(_decode_hull(handle, dimension))
     return hulls^
+
+
+struct HalfspaceIntersection(Movable):
+    """Vertices of a bounded halfspace intersection in flat row-major order."""
+
+    var intersections: List[Float64]
+    var dimension: Int
+    var count: Int
+
+    def __init__(out self, dimension: Int, count: Int, var intersections: List[Float64]):
+        self.intersections = intersections^
+        self.dimension = dimension
+        self.count = count
+
+
+struct _HalfspaceOwner(Movable):
+    var handle: UInt64
+
+    def __init__(out self, handle: UInt64):
+        self.handle = handle
+
+    def __deinit__(deinit self):
+        external_call["qhm_halfspace_free", NoneType](self.handle)
+
+
+def halfspace_intersection(
+    halfspaces: List[Float64], interior_point: List[Float64], dimension: Int
+) raises -> HalfspaceIntersection:
+    """Intersect halfspaces `a . x + b <= 0` about a strictly feasible interior point.
+
+    `halfspaces` holds `count * (dimension + 1)` flat Float64 rows `[a_0, ..., a_{d-1}, b]`.
+    Raises if `interior_point` is not strictly interior or if the intersection is unbounded.
+    """
+    var stride = dimension + 1
+    if dimension < 2 or dimension > 32 or len(interior_point) != dimension:
+        raise Error("Invalid halfspace dimension or interior point")
+    if len(halfspaces) % stride != 0:
+        raise Error("Invalid halfspace coordinate count")
+    var count = len(halfspaces) // stride
+    if count <= dimension or len(halfspaces) > 2147483647:
+        raise Error("Invalid halfspace count")
+    var status = Array[Int32, 1](fill=0)
+    var handle = external_call["qhm_halfspace_compute", UInt64](
+        halfspaces.unsafe_ptr(),
+        Int32(count),
+        Int32(dimension),
+        interior_point.unsafe_ptr(),
+        status.unsafe_ptr(),
+    )
+    if not handle:
+        raise Error("Qhull halfspace intersection failed with status " + String(status[0]))
+    var owner = _HalfspaceOwner(handle)
+    var vertex_count = Int(external_call["qhm_halfspace_count", Int32](owner.handle))
+    var coords = List[Float64](length=vertex_count * dimension, fill=0.0)
+    external_call["qhm_halfspace_copy", NoneType](owner.handle, coords.unsafe_ptr())
+    _ = owner.handle
+    return HalfspaceIntersection(dimension, vertex_count, coords^)
+
+
+def _compute_inradius[
+    reuse: Bool
+](points: List[Float64], dimension: Int, center: UInt64, workspace: UInt64 = 0) raises -> Float64:
+    var count = _point_count(points, dimension)
+    var status = Array[Int32, 1](fill=0)
+    var radius: Float64
+    comptime if reuse:
+        radius = external_call["qhm_workspace_inradius", Float64](
+            workspace, points.unsafe_ptr(), count, Int32(dimension), center, status.unsafe_ptr()
+        )
+    else:
+        radius = external_call["qhm_inradius", Float64](
+            points.unsafe_ptr(), count, Int32(dimension), center, status.unsafe_ptr()
+        )
+    if status[0] != 0:
+        raise Error("Qhull inradius failed with status " + String(status[0]))
+    return radius
+
+
+def hull_inradius(points: List[Float64], dimension: Int) raises -> Float64:
+    """Largest inscribed ball radius of the convex hull centered at the origin.
+
+    Returns 0.0 when the origin lies on the boundary or outside the convex hull
+    (exact Ferrari-Canny Q1 / epsilon grasp-quality metric for wrench hulls).
+    """
+    return _compute_inradius[False](points, dimension, UInt64(0))
+
+
+def hull_inradius(
+    points: List[Float64], dimension: Int, center: List[Float64]
+) raises -> Float64:
+    """Largest inscribed ball radius of the convex hull centered at `center`.
+
+    Returns 0.0 when `center` lies on the boundary or outside the convex hull.
+    """
+    if len(center) != dimension:
+        raise Error("Invalid center dimension")
+    return _compute_inradius[False](points, dimension, UInt64(Int(center.unsafe_ptr())))

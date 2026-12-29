@@ -1,5 +1,6 @@
 """Build the pinned Qhull ABI for the native host."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import os
 import re
 import shutil
@@ -48,12 +49,14 @@ def upstream(path):
 
 def compile_objects(output, mojo, mojo_flags, mojo_units, cc, c_flags, c_units):
     output.mkdir(exist_ok=True)
-    objects = []
-    for path in mojo_units:
+    def build_mojo(path):
         obj = output / (path.stem + ".o")
         # Mojo keeps the source path of a failed check's message as it is given.
         run(mojo, *mojo_flags, path.relative_to(ROOT), "-o", obj, cwd=ROOT)
-        objects.append(obj)
+        return obj
+    workers = max(1, min(len(mojo_units), os.cpu_count() or 1))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        objects = list(pool.map(build_mojo, mojo_units))
     for path in c_units:
         obj = output / (path.stem + "_c.o")
         run(cc, *c_flags, "-c", path, "-o", obj)
@@ -129,7 +132,7 @@ def build(output, source):
     helper_flags = target_flags if apple else [*target_flags, "-Xlinker", "--disable-new-dtags"]
     run(mojo, "build", "--Werror", "-g0", "-D", "ASSERT=none", *helper_flags, "-Xlinker", "-rpath", "-Xlinker",
         "@loader_path/../lib" if apple else "$ORIGIN/../lib",
-        ROOT / "tools/qhull_mojo_build.mojo", "-o", output / "qhull-mojo-build")
+        "tools/qhull_mojo_build.mojo", "-o", output / "qhull-mojo-build", cwd=ROOT)
     print(f"Built {library}, {archive} and {compat_archive} with {compiler}")
 
 

@@ -9,7 +9,7 @@ from std.ffi import external_call
 from std.math import floor, sqrt
 from raw import load, store
 from qhull import cstr, errexit, f64, fprintf, i32, ptr, set_f64, set_i32, set_ptr, set_u32, u32, \
-    flag, set_flag, out_ptr, out_at, out_addr, RealOut, IntOut, BoolOut, SetOut, QHMEM_FERR, MaybeSet
+    flag, set_flag, out_ptr, out_at, out_addr, RealOut, IntOut, BoolOut, SetOut, QHMEM_FERR, MaybeBool, MaybeSet
 from qhull_layout import *
 from qhull_libqhull import addpoint, errexit2, joggle_restart, partitionall, partitioncoplanar
 from qhull_geom2 import detroundoff, detsimplex, facetcenter, findgooddist, inthresholds, maxmin, maxouter, \
@@ -1161,7 +1161,7 @@ def facet3vertex(qh: UInt64, facet: UInt64) raises QhullFailure -> UInt64:
     return vertices[0]
 
 def findbestfacet(qh: UInt64, point: UInt64, bestoutside: UInt32, bestdist_out: RealOut,
-                  isoutside_out: BoolOut) raises QhullFailure -> UInt64:
+                  isoutside_out: MaybeBool) raises QhullFailure -> UInt64:
     """qh_findbestfacet: the best facet for point, searching all facets if findbest's facet is below it."""
     var bestdist = out_addr(bestdist_out)
     var isoutside = out_addr(isoutside_out)
@@ -1172,8 +1172,9 @@ def findbestfacet(qh: UInt64, point: UInt64, bestoutside: UInt32, bestdist_out: 
     if load[Float64](bestdist) < -f64(qh, QH_DISTround):
         bestfacet = findfacet_all(qh, point, 0, bestdist_out, isoutside_out, out_ptr(numpart))
         totpart[0] += numpart[0]
-        if (load[UInt32](isoutside) != 0 and bestoutside != 0) or (
-            load[UInt32](isoutside) == 0 and flag(bestfacet, FACET_upperdelaunay_BIT)
+        if isoutside != 0 and (
+            (load[UInt32](isoutside) != 0 and bestoutside != 0)
+            or (load[UInt32](isoutside) == 0 and flag(bestfacet, FACET_upperdelaunay_BIT))
         ):
             bestfacet = findbest(qh, point, bestfacet, bestoutside, 0, bestoutside, bestdist_out, isoutside_out,
                                  out_ptr(totpart))

@@ -17,7 +17,7 @@ channels = ["https://repo.prefix.dev/modular-community", "https://conda.modular.
 platforms = [{ name = "apple-silicon", platform = "osx-arm64", macos = "15.0" }]
 
 [dependencies]
-qhull-mojo = "==0.1.1"
+qhull-mojo = "==0.2.0"
 ```
 
 On Linux, use `platforms = [{ name = "linux-x86", platform = "linux-64", glibc = "2.34" }]`.
@@ -46,8 +46,10 @@ pixi run ./hull
 owned vertex/facet indices, area and volume. Invalid hulls raise an error;
 facet winding is unspecified.
 
-Use `HullWorkspace` for repeated computations and
-`convex_hulls(clouds, dimension, workers=4)` for independent CPU batches in input order.
+Use `HullWorkspace` for repeated computations, `convex_hulls(clouds, dimension, workers=4)`
+for independent CPU batches in input order, `halfspace_intersection(halfspaces, interior_point, dimension)`
+for bounded halfspace intersections, and `hull_inradius(points, dimension)` (or
+`HullWorkspace.hull_inradius`) for the largest inscribed ball radius around the origin or a query center.
 
 ## C ABI
 

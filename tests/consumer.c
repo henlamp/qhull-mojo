@@ -29,6 +29,12 @@ int main(void) {
         qh_getarea(qh, qh->facet_list);
         if (qh->num_vertices != 4 || qh->num_facets != 4 ||
             fabs(qh->totvol - 1.0/6.0) > 1e-13) return 10;
+        coordT outside[] = {2.0, 2.0, 2.0};
+        coordT inside[] = {0.1, 0.1, 0.1};
+        realT dist = 0.0;
+        boolT isoutside = True;
+        if (!qh_findbestfacet(qh, outside, True, &dist, NULL) || dist <= 0.0) return 14;
+        if (!qh_findbestfacet(qh, inside, True, &dist, &isoutside) || dist >= 0.0 || isoutside) return 15;
         printf("%d %d %.15g\n", qh->num_vertices, qh->num_facets, qh->totvol);
         qh_freeqhull(qh, !qh_ALL);
         int curlong, totlong;

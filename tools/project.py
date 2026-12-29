@@ -19,7 +19,9 @@ STATIC_LIBRARY = "libqhull_mojo_r.a"
 CALLBACK_LIBRARY = "libqhull_mojo_callbacks_r.a"
 MOJO_EXPORTS = {"qhm_compute", "qhm_free", "qhm_vertices", "qhm_facets", "qhm_area",
                 "qhm_volume", "qhm_vertex", "qhm_facet_index", "qhm_copy_indices",
-                "qhm_workspace_create", "qhm_workspace_free", "qhm_workspace_compute", "qhm_batch_compute"}
+                "qhm_workspace_create", "qhm_workspace_free", "qhm_workspace_compute", "qhm_batch_compute",
+                "qhm_halfspace_compute", "qhm_halfspace_free", "qhm_halfspace_count", "qhm_halfspace_copy",
+                "qhm_inradius", "qhm_workspace_inradius"}
 HOSTS = {"osx-arm64": ("Darwin", "arm64"), "linux-64": ("Linux", "x86_64")}
 PRIVATE_PATH = re.compile(rb"/(?:Users|home)/[A-Za-z0-9_.-]+/")
 

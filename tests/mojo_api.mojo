@@ -1,6 +1,15 @@
 # Copyright 2026 henlamp. SPDX-License-Identifier: Apache-2.0
-from qhull_mojo import Hull, HullWorkspace, convex_hull, convex_hulls
+from qhull_mojo import (
+    HalfspaceIntersection,
+    Hull,
+    HullWorkspace,
+    convex_hull,
+    convex_hulls,
+    halfspace_intersection,
+    hull_inradius,
+)
 from std.collections import List
+from std.math import sqrt
 from std.memory import Pointer
 
 
@@ -95,6 +104,110 @@ def check_batch_dimensions() raises:
                 same_hull(batch[i], expected[i])
 
 
+def check_halfspace_and_inradius() raises:
+    # 2D unit square [-1, 1]^2: x <= 1, -x <= 1, y <= 1, -y <= 1
+    var sq_halfspaces: List[Float64] = [
+        1.0, 0.0, -1.0,
+        -1.0, 0.0, -1.0,
+        0.0, 1.0, -1.0,
+        0.0, -1.0, -1.0,
+    ]
+    var sq = halfspace_intersection(sq_halfspaces, [0.0, 0.0], 2)
+    if sq.dimension != 2 or sq.count != 4 or len(sq.intersections) != 8:
+        raise Error("Wrong 2D halfspace intersection count")
+    for v in range(sq.count):
+        var x = sq.intersections[v * 2]
+        var y = sq.intersections[v * 2 + 1]
+        if abs(abs(x) - 1.0) > 1e-12 or abs(abs(y) - 1.0) > 1e-12:
+            raise Error("Wrong 2D halfspace intersection vertex")
+
+    # 3D shifted box [1, 3] x [-2, 2] x [0, 4]
+    var box_halfspaces: List[Float64] = [
+        1.0, 0.0, 0.0, -3.0,
+        -1.0, 0.0, 0.0, 1.0,
+        0.0, 1.0, 0.0, -2.0,
+        0.0, -1.0, 0.0, -2.0,
+        0.0, 0.0, 1.0, -4.0,
+        0.0, 0.0, -1.0, 0.0,
+    ]
+    var box = halfspace_intersection(box_halfspaces, [2.0, 0.0, 2.0], 3)
+    if box.dimension != 3 or box.count != 8 or len(box.intersections) != 24:
+        raise Error("Wrong 3D halfspace intersection count")
+    for v in range(box.count):
+        var x = box.intersections[v * 3]
+        var y = box.intersections[v * 3 + 1]
+        var z = box.intersections[v * 3 + 2]
+        for h in range(6):
+            var val = (
+                box_halfspaces[h * 4] * x
+                + box_halfspaces[h * 4 + 1] * y
+                + box_halfspaces[h * 4 + 2] * z
+                + box_halfspaces[h * 4 + 3]
+            )
+            if val > 1e-12:
+                raise Error("Halfspace intersection vertex violates inequality")
+
+    # Infeasible interior point must raise
+    var rejected = False
+    try:
+        _ = halfspace_intersection(sq_halfspaces, [2.0, 0.0], 2)
+    except:
+        rejected = True
+    if not rejected:
+        raise Error("Accepted infeasible interior point")
+
+    # Unbounded halfspace intersection (open +y cone) must raise
+    var unbounded: List[Float64] = [
+        -1.0, 0.0, -1.0,
+        1.0, 0.0, -1.0,
+        0.0, -1.0, -1.0,
+    ]
+    rejected = False
+    try:
+        _ = halfspace_intersection(unbounded, [0.0, 1.0], 2)
+    except:
+        rejected = True
+    if not rejected:
+        raise Error("Accepted unbounded halfspace intersection")
+
+    # 2D square [-1, 1]^2 inradius = 1.0 at origin, 0.5 at (0.5, 0), 0.0 outside/on boundary
+    var square_pts: List[Float64] = [-1.0, -1.0, 1.0, -1.0, 1.0, 1.0, -1.0, 1.0]
+    if abs(hull_inradius(square_pts, 2) - 1.0) > 1e-12:
+        raise Error("Wrong 2D origin inradius")
+    if abs(hull_inradius(square_pts, 2, [0.5, 0.0]) - 0.5) > 1e-12:
+        raise Error("Wrong 2D shifted inradius")
+    if hull_inradius(square_pts, 2, [1.0, 0.0]) != 0.0:
+        raise Error("Boundary point must have zero inradius")
+    if hull_inradius(square_pts, 2, [2.0, 0.0]) != 0.0:
+        raise Error("Outside point must have zero inradius")
+
+    # 6D Ferrari-Canny wrench-space cross-polytope (±e_0 .. ±e_5): exact inradius = 1 / sqrt(6)
+    var wrench_pts = List[Float64](length=12 * 6, fill=0.0)
+    for axis in range(6):
+        wrench_pts[(2 * axis) * 6 + axis] = 1.0
+        wrench_pts[(2 * axis + 1) * 6 + axis] = -1.0
+    var expected_6d = 1.0 / sqrt(6.0)
+    var r6 = hull_inradius(wrench_pts, 6)
+    if abs(r6 - expected_6d) > 1e-12:
+        raise Error("Wrong 6D Ferrari-Canny inradius")
+
+    # Workspace reuse for hull_inradius + recovery after invalid input
+    var ws = HullWorkspace()
+    if abs(ws.hull_inradius(wrench_pts, 6) - expected_6d) > 1e-12:
+        raise Error("Wrong workspace 6D inradius")
+    if abs(ws.hull_inradius(square_pts, 2, [0.25, -0.5]) - 0.5) > 1e-12:
+        raise Error("Wrong workspace shifted inradius")
+    rejected = False
+    try:
+        _ = ws.hull_inradius([0.0, 0.0, 1.0, 1.0, 2.0, 2.0], 2)
+    except:
+        rejected = True
+    if not rejected:
+        raise Error("Workspace inradius accepted degenerate points")
+    if abs(ws.hull_inradius(square_pts, 2) - 1.0) > 1e-12:
+        raise Error("Workspace did not recover after degenerate inradius")
+
+
 def main() raises:
     must_reject([0.0, 0.0], 3)
     must_reject([0.0, 0.0, 1.0, 1.0], 0)
@@ -124,4 +237,5 @@ def main() raises:
                 raise Error("Wrong square vertex")
     check_workspace()
     check_batch_dimensions()
-    print("PASS: Mojo hull ownership, repeated calls, workspaces, batches and invalid input")
+    check_halfspace_and_inradius()
+    print("PASS: Mojo hull ownership, repeated calls, workspaces, batches, halfspaces, inradius and invalid input")

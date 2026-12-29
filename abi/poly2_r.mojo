@@ -169,7 +169,7 @@ def qh_facet3vertex(qh: UInt64, facet: UInt64) abi("C") -> UInt64:
 def qh_findbestfacet(qh: UInt64, point: UInt64, bestoutside: UInt32, bestdist: UInt64,
                      isoutside: UInt64) abi("C") -> UInt64:
     try:
-        return findbestfacet(qh, point, bestoutside, out_at[Float64](bestdist), out_at[UInt32](isoutside))
+        return findbestfacet(qh, point, bestoutside, out_at[Float64](bestdist), maybe_at[UInt32](isoutside))
     except failure:
         jump_failure(failure)
     return 0
@@ -189,7 +189,7 @@ def qh_findbestlower(qh: UInt64, upperfacet: UInt64, point: UInt64, bestdistp: U
 def qh_findfacet_all(qh: UInt64, point: UInt64, noupper: UInt32, bestdist: UInt64,
                      isoutside: UInt64, numpart: UInt64) abi("C") -> UInt64:
     try:
-        return findfacet_all(qh, point, noupper, out_at[Float64](bestdist), out_at[UInt32](isoutside),
+        return findfacet_all(qh, point, noupper, out_at[Float64](bestdist), maybe_at[UInt32](isoutside),
                              out_at[Int32](numpart))
     except failure:
         jump_failure(failure)

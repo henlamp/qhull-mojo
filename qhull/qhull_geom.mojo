@@ -1154,7 +1154,7 @@ def findbestlower(qh: UInt64, upperfacet: UInt64, point: UInt64, bestdistp_out: 
     return bestfacet
 
 
-def findfacet_all(qh: UInt64, point: UInt64, noupper: UInt32, bestdist_out: RealOut, isoutside_out: BoolOut,
+def findfacet_all(qh: UInt64, point: UInt64, noupper: UInt32, bestdist_out: RealOut, isoutside_out: MaybeBool,
                   numpart_out: IntOut) raises QhullFailure -> UInt64:
     """qh_findfacet_all: exhaustive search for the first facet below point, else the nearest facet."""
     var bestdist = out_addr(bestdist_out)
@@ -1163,7 +1163,8 @@ def findfacet_all(qh: UInt64, point: UInt64, noupper: UInt32, bestdist_out: Real
     var dist: Float64 = 0
     var totpart: Int32 = 0
     store[Float64](bestdist, -REALmax)
-    store[UInt32](isoutside, 0)
+    if isoutside:
+        store[UInt32](isoutside, 0)
     var facet = ptr(qh, QH_facet_list)
     while facet and ptr(facet, FACET_next):
         if flag(facet, FACET_flipped_BIT) or not ptr(facet, FACET_normal) or flag(facet, FACET_visible_BIT):
@@ -1178,12 +1179,13 @@ def findfacet_all(qh: UInt64, point: UInt64, noupper: UInt32, bestdist_out: Real
             store[Float64](bestdist, dist)
             bestfacet = facet
             if dist > f64(qh, QH_MINoutside):
-                store[UInt32](isoutside, 1)
+                if isoutside:
+                    store[UInt32](isoutside, 1)
                 break
         facet = ptr(facet, FACET_next)
     store[Int32](out_addr(numpart_out), totpart)
     if i32(qh, QH_IStracing) >= 3:
-        fprintf(qh, 3016, cptr(ferr(qh)), cformat("qh_findfacet_all: p%d, noupper? %d, f%d, dist %2.2g, isoutside %d, totpart %d\n"), Int32(pointid(qh, point)), Int32(noupper), Int32(getid_(bestfacet)), Float64(load[Float64](bestdist)), Int32(load[UInt32](isoutside)), Int32(totpart))
+        fprintf(qh, 3016, cptr(ferr(qh)), cformat("qh_findfacet_all: p%d, noupper? %d, f%d, dist %2.2g, isoutside %d, totpart %d\n"), Int32(pointid(qh, point)), Int32(noupper), Int32(getid_(bestfacet)), Float64(load[Float64](bestdist)), Int32(load[UInt32](isoutside) if isoutside else 0), Int32(totpart))
     return bestfacet
 
 

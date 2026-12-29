@@ -42,6 +42,7 @@ def execute(var command: List[String]) raises:
     _ = external_call["execvp", c_int](
         command[0].as_c_string_span(), pointers.unsafe_ptr()
     )
+    _ = command^
     raise Error("Unable to execute Mojo compiler")
 
 

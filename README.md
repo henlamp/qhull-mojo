@@ -3,12 +3,13 @@
 Reentrant [Qhull](https://www.qhull.org/) in Mojo. Native convex hulls,
 with a C ABI for Delaunay triangulation, Voronoi diagrams and halfspace intersection.
 
-Mojo 1.3.0 · Apple Silicon (macOS 15+) · Linux x86-64 (glibc 2.34+, AVX).
+Apple Silicon (macOS 15+) · Linux x86-64 (glibc 2.34+, AVX).
+The development branch targets Mojo 1.3.0.
 
 ## Install
 
 Install `qhull-mojo` with Pixi from [Modular Community](https://prefix.dev/channels/modular-community).
-Create a `pixi.toml`:
+The published 0.1.1 package uses Mojo 1.2.0. Create a `pixi.toml`:
 
 ```toml
 [workspace]
@@ -17,7 +18,7 @@ channels = ["https://repo.prefix.dev/modular-community", "https://conda.modular.
 platforms = [{ name = "apple-silicon", platform = "osx-arm64", macos = "15.0" }]
 
 [dependencies]
-qhull-mojo = "==0.2.0"
+qhull-mojo = "==0.1.1"
 ```
 
 On Linux, use `platforms = [{ name = "linux-x86", platform = "linux-64", glibc = "2.34" }]`.

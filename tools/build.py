@@ -54,7 +54,11 @@ def compile_objects(output, mojo, mojo_flags, mojo_units, cc, c_flags, c_units):
         # Mojo keeps the source path of a failed check's message as it is given.
         run(mojo, *mojo_flags, path.relative_to(ROOT), "-o", obj, cwd=ROOT)
         return obj
-    workers = max(1, min(len(mojo_units), os.cpu_count() or 1))
+    available = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 1)
+    limit = int(os.environ.get("MAX_JOBS", available))
+    if limit < 1:
+        raise ValueError("MAX_JOBS must be positive")
+    workers = max(1, min(len(mojo_units), available, limit))
     with ThreadPoolExecutor(max_workers=workers) as pool:
         objects = list(pool.map(build_mojo, mojo_units))
     for path in c_units:
@@ -130,9 +134,17 @@ def build(output, source):
     compat_archive = output / CALLBACK_LIBRARY
     archive_objects(compat_archive, compat_inputs, apple)
     helper_flags = target_flags if apple else [*target_flags, "-Xlinker", "--disable-new-dtags"]
+    helper = output / "qhull-mojo-build"
+    env = os.environ.copy()
+    if apple:
+        env["MACOSX_DEPLOYMENT_TARGET"] = "15.0"
     run(mojo, "build", "--Werror", "-g0", "-D", "ASSERT=none", *helper_flags, "-Xlinker", "-rpath", "-Xlinker",
         "@loader_path/../lib" if apple else "$ORIGIN/../lib",
-        "tools/qhull_mojo_build.mojo", "-o", output / "qhull-mojo-build", cwd=ROOT)
+        "tools/qhull_mojo_build.mojo", "-o", helper, cwd=ROOT, env=env)
+    if apple:
+        load_commands = subprocess.check_output(["otool", "-l", helper], text=True)
+        if re.findall(r"\bminos\s+(\S+)", load_commands) != ["15.0"]:
+            raise RuntimeError("qhull-mojo-build must target macOS 15.0")
     print(f"Built {library}, {archive} and {compat_archive} with {compiler}")
 
 

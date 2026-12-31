@@ -182,6 +182,7 @@ def check(lib, source, work):
     run("mojo", "run", "--Werror", "-I", ROOT / "qhull", ROOT / "tests/sort.mojo", timeout=60)
     run("mojo", "run", "--Werror", "--optimization-level", "3", "-I", ROOT / "qhull",
         ROOT / "tests/memory.mojo", timeout=60)
+    run("mojo", "run", "--Werror", "-I", ROOT / "qhull", ROOT / "tests/struct_layout.mojo", timeout=60)
     check_cpp(lib, source, work / "cpp-consumer")
     report["reentrant_and_static"] = "passed"
     report["abi_adapter"] = "passed"

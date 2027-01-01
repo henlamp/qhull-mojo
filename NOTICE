@@ -4,6 +4,8 @@ Geometry Center, University of Minnesota. See COPYING.txt.
 henlamp adapted the reentrant Qhull library to Mojo in November–December 2026,
 retaining its algorithms and C interface. The original source is available
 at https://github.com/qhull/qhull and http://www.qhull.org.
+On 2027-01-01, henlamp replaced byte-offset access with typed Mojo structs
+and pointers to make the Qhull port easier to maintain, retaining its C ABI.
 
 Build tools, tests and the Mojo consumer interface are licensed
 under Apache-2.0; see LICENSE-APACHE.

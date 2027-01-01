@@ -1,13 +1,15 @@
 # Copyright 2026 henlamp. SPDX-License-Identifier: Apache-2.0
 """Variadic calls to caller-provided C callbacks in compatibility builds."""
+from refs import Ref
+from structs import QhT
 from std.ffi import external_call
 from cstdio import CPtr, cptr
 
 # The compiler cannot prepend fixed parameters to a heterogeneous argument pack.
 # Each specialization forwards the original C ABI argument types directly.
-def callback_print[symbol: StaticString, *types: AnyType](qh: UInt64, code: Int32, *args: *types):
+def callback_print[symbol: StaticString, *types: AnyType](qh: Ref[QhT], code: Int32, *args: *types):
     comptime assert len(types) >= 2 and len(types) <= 18
-    var state = cptr(qh)
+    var state = qh.address
     var fp = rebind[CPtr](args[0])
     var fmt = rebind[CPtr](args[1])
     comptime if len(types) == 2:

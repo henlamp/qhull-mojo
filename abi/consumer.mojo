@@ -5,23 +5,19 @@ from std.collections import Array
 from std.math import isfinite
 from std.sys.info import size_of, simd_width_of
 from std.memory import Pointer
-from raw import at, load, store
-from qhull import f64, flag, i32, ptr, qh_malloc, set_ptr, set_u32, cstr, out_ptr
-from qhull_layout import (QH_SIZE, QH_NOerrexit, QH_facet_list, QH_vertex_list,
-                          QH_num_vertices, QH_num_facets, QH_totarea, QH_totvol,
-                          QH_feasible_point, QH_MINdenom, QH_MINdenom_1,
-                          VERTEX_point, VERTEX_next, FACET_next, FACET_vertices,
-                          FACET_normal, FACET_offset, FACET_flipped_BIT, FACET_visible_BIT)
+from qhull import qh_malloc, cstr
 from qhull_errors import QhullFailure
 from qhull_user import new_qhull, new_qhull_begin, new_qhull_continue
 from qhull_global import zero, freeqhull_native, initflags, init_B
 from qhull_libqhull import qhull
 from qhull_poly2 import check_output
 from qhull_io import prepare_output
-from qhull_geom import pointid, first_
+from qhull_geom import pointid
 from qhull_geom2 import getarea, sethalfspace_all, divzero
 from qhull_set import set_size
 from qhull_mem import mem_freeshort
+from refs import CBool, Ref
+from structs import Facet, QhT
 
 comptime INT_MAX = 2147483647
 comptime INVALID_INPUT: Int32 = -1
@@ -37,124 +33,115 @@ struct Record(TrivialRegisterPassable):
     var facet_index_count: Int32
     var area: Float64
     var volume: Float64
-    var indices: UInt64
+    var indices: Ref[Int32]
 
     @inline(.always)
-    def facet_indices(self) -> UInt64:
-        return self.indices + UInt64(self.vertices) * 4
+    def facet_indices(self) -> Ref[Int32]:
+        return self.indices + Int(self.vertices)
 
 
 @fieldwise_init
 struct Workspace(TrivialRegisterPassable):
-    var qh: UInt64
-    var coordinates: UInt64
+    var qh: Ref[QhT]
+    var coordinates: Ref[Float64]
     var capacity: UInt64
-    var errors: UInt64
-    var command: UInt64
+    var errors: Ref[NoneType]
+    var command: Ref[UInt8]
     var poisoned: Bool
 
 
-def record(handle: UInt64) -> Pointer[Record, MutUntrackedOrigin]:
-    return at[Record](handle)
-
-
-def workspace(handle: UInt64) -> Pointer[Workspace, MutUntrackedOrigin]:
-    return at[Workspace](handle)
-
-
 @export("qhm_free")
-def qhm_free(handle: UInt64) abi("C"):
+def qhm_free(handle: Ref[Record]) abi("C"):
     if handle:
-        external_call["free", NoneType](record(handle)[].indices)
+        external_call["free", NoneType](handle[].indices)
         external_call["free", NoneType](handle)
 
 
-def measure(qh: UInt64) -> Int32:
-    set_u32(qh, QH_NOerrexit, 0)
+def measure(qh: Ref[QhT]) -> Int32:
+    qh[].NOerrexit = False
     var code: Int32 = 0
     try:
-        getarea(qh, ptr(qh, QH_facet_list))
+        getarea(qh, qh[].facet_list)
     except failure:
         code = failure.code
-    set_u32(qh, QH_NOerrexit, 1)
+    qh[].NOerrexit = True
     return code
 
 
-def copy_topology(qh: UInt64, count: Int32, dim: Int32, geometry: Record) raises QhullFailure -> Bool:
+def copy_topology(qh: Ref[QhT], count: Int32, dim: Int32, geometry: Record) raises QhullFailure -> Bool:
     var nv = 0
-    var vertex = ptr(qh, QH_vertex_list)
-    while vertex and ptr(vertex, VERTEX_next):
-        var id = pointid(qh, ptr(vertex, VERTEX_point))
+    var vertex = qh[].vertex_list
+    while vertex and vertex[].next:
+        var id = pointid(qh, vertex[].point)
         if nv >= Int(geometry.vertices) or id < 0 or id >= Int64(count):
             return False
-        store[Int32](geometry.indices + UInt64(nv) * 4, Int32(id))
+        geometry.indices[nv] = Int32(id)
         nv += 1
-        vertex = ptr(vertex, VERTEX_next)
+        vertex = vertex[].next
     var nf = 0
     var facet_indices = geometry.facet_indices()
-    var facet = ptr(qh, QH_facet_list)
-    while facet and ptr(facet, FACET_next):
-        var members = ptr(facet, FACET_vertices)
+    var facet = qh[].facet_list
+    while facet and facet[].next:
+        var members = facet[].vertices
         if nf >= Int(geometry.facets) or set_size(qh, members) != dim:
             return False
-        var slots = first_(members)
         for n in range(Int(dim)):
-            var member = load[UInt64](slots, n)
+            var member = members[n]
             if not member:
                 return False
-            var id = pointid(qh, ptr(member, VERTEX_point))
+            var id = pointid(qh, member[].point)
             if id < 0 or id >= Int64(count):
                 return False
-            store[Int32](facet_indices + UInt64(nf * Int(dim) + n) * 4, Int32(id))
+            facet_indices[nf * Int(dim) + n] = Int32(id)
         nf += 1
-        facet = ptr(facet, FACET_next)
+        facet = facet[].next
     return nv == Int(geometry.vertices) and nf == Int(geometry.facets)
 
 
-def collect(qh: UInt64, count: Int32, dim: Int32, status: UInt64) raises QhullFailure -> UInt64:
-    var area = f64(qh, QH_totarea)
-    var volume = f64(qh, QH_totvol)
+def collect(qh: Ref[QhT], count: Int32, dim: Int32, status: Ref[Int32]) raises QhullFailure -> Ref[Record]:
+    var area = qh[].totarea
+    var volume = qh[].totvol
     if not isfinite(area) or not isfinite(volume) or area <= 0 or volume <= 0:
-        store[Int32](status, INVALID_GEOMETRY)
-        return 0
-    var vertices = i32(qh, QH_num_vertices)
-    var facets = i32(qh, QH_num_facets)
+        status[] = INVALID_GEOMETRY
+        return None
+    var vertices = qh[].num_vertices
+    var facets = qh[].num_facets
     if vertices <= 0 or vertices > count or facets <= 0:
-        store[Int32](status, INVALID_GEOMETRY)
-        return 0
+        status[] = INVALID_GEOMETRY
+        return None
     if facets > INT_MAX // dim:
-        store[Int32](status, ALLOCATION_FAILED)
-        return 0
-    var handle = external_call["calloc", UInt64](UInt64(1), UInt64(size_of[Record]()))
+        status[] = ALLOCATION_FAILED
+        return None
+    var handle = external_call["calloc", Ref[Record]](UInt64(1), UInt64(size_of[Record]()))
     if not handle:
-        store[Int32](status, ALLOCATION_FAILED)
-        return 0
+        status[] = ALLOCATION_FAILED
+        return None
     var facet_index_count = facets * dim
-    var indices = external_call["malloc", UInt64]((UInt64(vertices) + UInt64(facet_index_count)) * 4)
+    var indices = external_call["malloc", Ref[Int32]]((UInt64(vertices) + UInt64(facet_index_count)) * 4)
     var geometry = Record(vertices, facets, facet_index_count, area, volume, indices)
-    record(handle)[unsafe_offset=0] = geometry
+    handle[] = geometry
     if not indices:
-        store[Int32](status, ALLOCATION_FAILED)
+        status[] = ALLOCATION_FAILED
         qhm_free(handle)
-        return 0
+        return None
     try:
         if not copy_topology(qh, count, dim, geometry):
-            store[Int32](status, INVALID_GEOMETRY)
+            status[] = INVALID_GEOMETRY
             qhm_free(handle)
-            return 0
-        store[Int32](status, 0)
+            return None
+        status[] = 0
         return handle
     except failure:
         qhm_free(handle)
         raise failure
 
 
-def validate_finite(values: UInt64, size: Int) -> Bool:
+def validate_finite(values: Ref[Float64], size: Int) -> Bool:
     if not values or size <= 0:
         return False
     comptime width = simd_width_of[DType.uint64]()
     comptime exponent = UInt64(0x7FF0000000000000)
-    var source = at[UInt64](values)
+    var source = values.of[UInt64]().place()
     var mask = SIMD[DType.uint64, width](exponent)
     var i = 0
     while i + width <= size:
@@ -163,12 +150,12 @@ def validate_finite(values: UInt64, size: Int) -> Bool:
             return False
         i += width
     for j in range(i, size):
-        if (load[UInt64](values, j) & exponent) == exponent:
+        if (source[unsafe_offset=j] & exponent) == exponent:
             return False
     return True
 
 
-def validate_points(points: UInt64, count: Int32, dim: Int32) -> Int:
+def validate_points(points: Ref[Float64], count: Int32, dim: Int32) -> Int:
     if not points or dim < 2 or dim > 32 or count <= dim or count > INT_MAX // dim:
         return 0
     var size = Int(count) * Int(dim)
@@ -178,133 +165,129 @@ def validate_points(points: UInt64, count: Int32, dim: Int32) -> Int:
 
 
 @export("qhm_workspace_free")
-def qhm_workspace_free(handle: UInt64) abi("C"):
+def qhm_workspace_free(handle: Ref[Workspace]) abi("C"):
     if not handle:
         return
-    var state = workspace(handle)
-    if state[].errors:
-        _ = external_call["fclose", c_int](state[].errors)
-    external_call["free", NoneType](state[].command)
-    external_call["free", NoneType](state[].coordinates)
-    external_call["free", NoneType](state[].qh)
+    if handle[].errors:
+        _ = external_call["fclose", c_int](handle[].errors)
+    external_call["free", NoneType](handle[].command)
+    external_call["free", NoneType](handle[].coordinates)
+    external_call["free", NoneType](handle[].qh)
     external_call["free", NoneType](handle)
 
 
 @export("qhm_workspace_create")
-def qhm_workspace_create() abi("C") -> UInt64:
-    var handle = external_call["calloc", UInt64](UInt64(1), UInt64(size_of[Workspace]()))
+def qhm_workspace_create() abi("C") -> Ref[Workspace]:
+    var handle = external_call["calloc", Ref[Workspace]](UInt64(1), UInt64(size_of[Workspace]()))
     if not handle:
-        return 0
-    var state = workspace(handle)
-    state[].qh = external_call["malloc", UInt64](UInt64(QH_SIZE))
-    state[].errors = external_call["fopen", UInt64](cstr("/dev/null"), cstr("w"))
-    state[].command = external_call["strdup", UInt64](cstr("qhull Qt"))
-    if not state[].qh or not state[].errors or not state[].command:
+        return None
+    handle[].qh = external_call["malloc", Ref[QhT]](UInt64(size_of[QhT]()))
+    handle[].errors = external_call["fopen", Ref[NoneType]](cstr("/dev/null"), cstr("w"))
+    handle[].command = external_call["strdup", Ref[UInt8]](cstr("qhull Qt"))
+    if not handle[].qh or not handle[].errors or not handle[].command:
         qhm_workspace_free(handle)
-        return 0
+        return None
     return handle
 
 
-def compute_validated(ws: UInt64, points: UInt64, count: Int32, dim: Int32,
-                      size: Int, status: UInt64) -> UInt64:
-    var state = workspace(ws)
-    if state[].poisoned:
-        store[Int32](status, CLEANUP_FAILED)
-        return 0
+def compute_validated(ws: Ref[Workspace], points: Ref[Float64], count: Int32, dim: Int32,
+                      size: Int, status: Ref[Int32]) -> Ref[Record]:
+    if ws[].poisoned:
+        status[] = CLEANUP_FAILED
+        return None
     var required = UInt64(size) * 8
-    if state[].capacity < required:
-        var capacity = state[].capacity * 2
+    if ws[].capacity < required:
+        var capacity = ws[].capacity * 2
         if capacity < required:
             capacity = required
         if capacity > UInt64(INT_MAX) * 8:
             capacity = UInt64(INT_MAX) * 8
-        var resized = external_call["realloc", UInt64](state[].coordinates, capacity)
+        var resized = external_call["realloc", Ref[Float64]](ws[].coordinates, capacity)
         if not resized:
-            store[Int32](status, ALLOCATION_FAILED)
-            return 0
-        state[].coordinates = resized
-        state[].capacity = capacity
-    var command = state[].command
-    var qh = state[].qh
-    var errors = state[].errors
-    var coordinates = state[].coordinates
+            status[] = ALLOCATION_FAILED
+            return None
+        ws[].coordinates = resized
+        ws[].capacity = capacity
+    var command = ws[].command
+    var qh = ws[].qh
+    var errors = ws[].errors
+    var coordinates = ws[].coordinates
     _ = external_call["memcpy", UInt64](coordinates, points, required)
     _ = external_call["memcpy", UInt64](command, cstr("qhull Qt"), UInt64(9))
-    var handle: UInt64 = 0
+    var handle = Ref[Record]()
     var initialized = False
     try:
         zero(qh, errors)
         initialized = True
-        var code = new_qhull(qh, dim, count, coordinates, 0, command, 0, errors)
+        var code = new_qhull(qh, dim, count, coordinates, False, command, None, errors)
         if code:
-            store[Int32](status, code)
+            status[] = code
         else:
             code = measure(qh)
             if code:
-                store[Int32](status, code)
+                status[] = code
             else:
                 handle = collect(qh, count, dim, status)
     except failure:
-        store[Int32](status, failure.code)
+        status[] = failure.code
     if initialized:
         try:
-            freeqhull_native(qh, 0)
+            freeqhull_native(qh, False)
         except failure:
             qhm_free(handle)
-            handle = 0
-            store[Int32](status, failure.code)
-            state[].poisoned = True
-        var curlong = Array[Int32, 1](fill=0)
-        var totlong = Array[Int32, 1](fill=0)
-        mem_freeshort(qh, out_ptr(curlong), out_ptr(totlong))
-        if curlong[0] or totlong[0]:
+            handle = None
+            status[] = failure.code
+            ws[].poisoned = True
+        var curlong = Int32(0)
+        var totlong = Int32(0)
+        mem_freeshort(qh, curlong, totlong)
+        if curlong or totlong:
             qhm_free(handle)
-            handle = 0
-            store[Int32](status, CLEANUP_FAILED)
-            state[].poisoned = True
+            handle = None
+            status[] = CLEANUP_FAILED
+            ws[].poisoned = True
     else:
-        state[].poisoned = True
+        ws[].poisoned = True
     return handle
 
 
 @export("qhm_workspace_compute")
-def qhm_workspace_compute(ws: UInt64, points: UInt64, count: Int32, dim: Int32,
-                          status: UInt64) abi("C") -> UInt64:
-    store[Int32](status, INVALID_INPUT)
+def qhm_workspace_compute(ws: Ref[Workspace], points: Ref[Float64], count: Int32, dim: Int32,
+                          status: Ref[Int32]) abi("C") -> Ref[Record]:
+    status[] = INVALID_INPUT
     var size = validate_points(points, count, dim)
     if not ws or not size:
-        return 0
+        return None
     return compute_validated(ws, points, count, dim, size, status)
 
 
 @export("qhm_compute")
-def qhm_compute(points: UInt64, count: Int32, dim: Int32, status: UInt64) abi("C") -> UInt64:
-    store[Int32](status, INVALID_INPUT)
+def qhm_compute(points: Ref[Float64], count: Int32, dim: Int32, status: Ref[Int32]) abi("C") -> Ref[Record]:
+    status[] = INVALID_INPUT
     var size = validate_points(points, count, dim)
     if not size:
-        return 0
+        return None
     var ws = qhm_workspace_create()
     if not ws:
-        store[Int32](status, ALLOCATION_FAILED)
-        return 0
+        status[] = ALLOCATION_FAILED
+        return None
     var result = compute_validated(ws, points, count, dim, size, status)
     qhm_workspace_free(ws)
     return result
 
 
 @export("qhm_copy_indices")
-def qhm_copy_indices(handle: UInt64, vertices: UInt64, facets: UInt64) abi("C"):
-    var value = record(handle)
-    _ = external_call["memcpy", UInt64](vertices, value[].indices, UInt64(value[].vertices) * 4)
-    _ = external_call["memcpy", UInt64](facets, value[].facet_indices(), UInt64(value[].facet_index_count) * 4)
+def qhm_copy_indices(handle: Ref[Record], vertices: Ref[Int32], facets: Ref[Int32]) abi("C"):
+    _ = external_call["memcpy", UInt64](vertices, handle[].indices, UInt64(handle[].vertices) * 4)
+    _ = external_call["memcpy", UInt64](facets, handle[].facet_indices(), UInt64(handle[].facet_index_count) * 4)
 
 
 @fieldwise_init
 struct BatchTask(TrivialRegisterPassable):
-    var points: UInt64
-    var counts: UInt64
-    var results: UInt64
-    var statuses: UInt64
+    var points: Ref[Ref[Float64]]
+    var counts: Ref[Int32]
+    var results: Ref[Ref[Record]]
+    var statuses: Ref[Int32]
     var dimension: Int32
     var count: Int
     var start: Int
@@ -314,24 +297,24 @@ struct BatchTask(TrivialRegisterPassable):
 def run_batch(task: BatchTask):
     var ws = qhm_workspace_create()
     for i in range(task.start, task.count, task.stride):
-        var status = task.statuses + UInt64(i * 4)
-        var result: UInt64 = 0
+        var status = task.statuses + i
+        var result = Ref[Record]()
         if ws:
-            result = qhm_workspace_compute(ws, load[UInt64](task.points, i),
-                                           load[Int32](task.counts, i), task.dimension, status)
+            result = qhm_workspace_compute(ws, task.points[i],
+                                           task.counts[i], task.dimension, status)
         else:
-            store[Int32](status, ALLOCATION_FAILED)
-        store[UInt64](task.results + UInt64(i * 8), result)
+            status[] = ALLOCATION_FAILED
+        task.results[i] = result
     qhm_workspace_free(ws)
 
 
-def batch_worker(raw: UInt64) -> UInt64:
-    run_batch(at[BatchTask](raw)[])
+def batch_worker(task: Ref[BatchTask]) -> UInt64:
+    run_batch(task[])
     return 0
 
 
 @export("qhm_batch_compute")
-def qhm_batch_compute(points: UInt64, counts: UInt64, results: UInt64, statuses: UInt64,
+def qhm_batch_compute(points: Ref[Ref[Float64]], counts: Ref[Int32], results: Ref[Ref[Record]], statuses: Ref[Int32],
                       dimension: Int32, count: Int, workers: Int) abi("C"):
     if count <= 0:
         return
@@ -340,207 +323,199 @@ def qhm_batch_compute(points: UInt64, counts: UInt64, results: UInt64, statuses:
     if n == 1:
         run_batch(serial)
         return
-    var task_storage = external_call["malloc", UInt64](UInt64(n * size_of[BatchTask]()))
-    if not task_storage:
+    var tasks = external_call["malloc", Ref[BatchTask]](UInt64(n * size_of[BatchTask]()))
+    if not tasks:
         run_batch(serial)
         return
-    var tasks = at[BatchTask](task_storage)
     var threads = Array[UInt64, MAX_WORKERS](fill=0)
     for i in range(n):
-        tasks[unsafe_offset=i] = BatchTask(points, counts, results, statuses, dimension, count, i, n)
-    var callback: def(UInt64) thin -> UInt64 = batch_worker
+        tasks[i] = BatchTask(points, counts, results, statuses, dimension, count, i, n)
+    var callback: def(Ref[BatchTask]) thin -> UInt64 = batch_worker
     for i in range(1, n):
-        var task = task_storage + UInt64(i * size_of[BatchTask]())
-        var thread = UInt64(Int(threads.unsafe_ptr())) + UInt64(i * 8)
-        if external_call["pthread_create", Int32](thread, UInt64(0), callback, task):
+        if external_call["pthread_create", Int32](Ref(to=threads[i]), UInt64(0), callback, tasks + i):
             threads[i] = 0
-            run_batch(tasks[unsafe_offset=i])
+            run_batch(tasks[i])
     run_batch(tasks[])
     for i in range(1, n):
         if threads[i] and external_call["pthread_join", Int32](threads[i], UInt64(0)):
             external_call["abort", NoneType]()
-    external_call["free", NoneType](task_storage)
+    external_call["free", NoneType](tasks)
 
 @export("qhm_vertices")
-def qhm_vertices(handle: UInt64) abi("C") -> Int32:
-    return record(handle)[unsafe_offset=0].vertices
+def qhm_vertices(handle: Ref[Record]) abi("C") -> Int32:
+    return handle[].vertices
 
 @export("qhm_facets")
-def qhm_facets(handle: UInt64) abi("C") -> Int32:
-    return record(handle)[unsafe_offset=0].facets
+def qhm_facets(handle: Ref[Record]) abi("C") -> Int32:
+    return handle[].facets
 
 @export("qhm_area")
-def qhm_area(handle: UInt64) abi("C") -> Float64:
-    return record(handle)[unsafe_offset=0].area
+def qhm_area(handle: Ref[Record]) abi("C") -> Float64:
+    return handle[].area
 
 @export("qhm_volume")
-def qhm_volume(handle: UInt64) abi("C") -> Float64:
-    return record(handle)[unsafe_offset=0].volume
+def qhm_volume(handle: Ref[Record]) abi("C") -> Float64:
+    return handle[].volume
 
 @export("qhm_vertex")
-def qhm_vertex(handle: UInt64, i: Int32) abi("C") -> Int32:
-    return load[Int32](record(handle)[].indices, Int(i))
+def qhm_vertex(handle: Ref[Record], i: Int32) abi("C") -> Int32:
+    return handle[].indices[Int(i)]
 
 @export("qhm_facet_index")
-def qhm_facet_index(handle: UInt64, i: Int32) abi("C") -> Int32:
-    return load[Int32](record(handle)[].facet_indices(), Int(i))
+def qhm_facet_index(handle: Ref[Record], i: Int32) abi("C") -> Int32:
+    return handle[].facet_indices()[Int(i)]
 
 
 @fieldwise_init
 struct HalfspaceRecord(TrivialRegisterPassable):
     var count: Int32
     var coord_count: Int32
-    var coords: UInt64
-
-
-def halfspace_record(handle: UInt64) -> Pointer[HalfspaceRecord, MutUntrackedOrigin]:
-    return at[HalfspaceRecord](handle)
+    var coords: Ref[Float64]
 
 
 @export("qhm_halfspace_free")
-def qhm_halfspace_free(handle: UInt64) abi("C"):
+def qhm_halfspace_free(handle: Ref[HalfspaceRecord]) abi("C"):
     if handle:
-        external_call["free", NoneType](halfspace_record(handle)[].coords)
+        external_call["free", NoneType](handle[].coords)
         external_call["free", NoneType](handle)
 
 
 @export("qhm_halfspace_count")
-def qhm_halfspace_count(handle: UInt64) abi("C") -> Int32:
-    return halfspace_record(handle)[unsafe_offset=0].count
+def qhm_halfspace_count(handle: Ref[HalfspaceRecord]) abi("C") -> Int32:
+    return handle[].count
 
 
 @export("qhm_halfspace_copy")
-def qhm_halfspace_copy(handle: UInt64, output: UInt64) abi("C"):
-    var value = halfspace_record(handle)
-    _ = external_call["memcpy", UInt64](output, value[].coords, UInt64(value[].coord_count) * 8)
+def qhm_halfspace_copy(handle: Ref[HalfspaceRecord], output: Ref[Float64]) abi("C"):
+    _ = external_call["memcpy", UInt64](output, handle[].coords, UInt64(handle[].coord_count) * 8)
 
 
-def collect_halfspace(qh: UInt64, dim: Int32, feasible: UInt64, status: UInt64) -> UInt64:
-    var facets = i32(qh, QH_num_facets)
+def collect_halfspace(qh: Ref[QhT], dim: Int32, feasible: Ref[Float64], status: Ref[Int32]) -> Ref[HalfspaceRecord]:
+    var facets = qh[].num_facets
     if facets <= 0 or facets > INT_MAX // dim:
-        store[Int32](status, INVALID_GEOMETRY)
-        return 0
-    var handle = external_call["calloc", UInt64](UInt64(1), UInt64(size_of[HalfspaceRecord]()))
+        status[] = INVALID_GEOMETRY
+        return None
+    var handle = external_call["calloc", Ref[HalfspaceRecord]](UInt64(1), UInt64(size_of[HalfspaceRecord]()))
     if not handle:
-        store[Int32](status, ALLOCATION_FAILED)
-        return 0
+        status[] = ALLOCATION_FAILED
+        return None
     var coord_count = facets * dim
-    var coords = external_call["malloc", UInt64](UInt64(coord_count) * 8)
-    halfspace_record(handle)[unsafe_offset=0] = HalfspaceRecord(facets, coord_count, coords)
+    var coords = external_call["malloc", Ref[Float64]](UInt64(coord_count) * 8)
+    handle[] = HalfspaceRecord(facets, coord_count, coords)
     if not coords:
-        store[Int32](status, ALLOCATION_FAILED)
+        status[] = ALLOCATION_FAILED
         qhm_halfspace_free(handle)
-        return 0
+        return None
     var nf = 0
-    var min_denom = f64(qh, QH_MINdenom)
-    var min_denom_1 = f64(qh, QH_MINdenom_1)
-    var facet = ptr(qh, QH_facet_list)
-    while facet and ptr(facet, FACET_next):
+    var min_denom = qh[].MINdenom
+    var min_denom_1 = qh[].MINdenom_1
+    var facet = qh[].facet_list
+    while facet and facet[].next:
         if nf >= Int(facets):
-            store[Int32](status, INVALID_GEOMETRY)
+            status[] = INVALID_GEOMETRY
             qhm_halfspace_free(handle)
-            return 0
-        var normal = ptr(facet, FACET_normal)
-        var offset = f64(facet, FACET_offset)
+            return None
+        var normal = facet[].normal
+        var offset = facet[].offset
         if not normal or not isfinite(offset) or offset >= 0.0:
-            store[Int32](status, INVALID_GEOMETRY)
+            status[] = INVALID_GEOMETRY
             qhm_halfspace_free(handle)
-            return 0
-        var base = coords + UInt64(nf * Int(dim)) * 8
+            return None
+        var base = coords + nf * Int(dim)
         if offset < -min_denom:
             for k in range(Int(dim)):
-                var val = (load[Float64](normal, k) / -offset) + load[Float64](feasible, k)
+                var val = (normal[k] / -offset) + feasible[k]
                 if not isfinite(val):
-                    store[Int32](status, INVALID_GEOMETRY)
+                    status[] = INVALID_GEOMETRY
                     qhm_halfspace_free(handle)
-                    return 0
-                store[Float64](base + UInt64(k * 8), val)
+                    return None
+                base[k] = val
         else:
-            var zerodiv = Array[UInt32, 1](fill=0)
+            var zerodiv = CBool(False)
             for k in range(Int(dim)):
-                var q = divzero(load[Float64](normal, k), -offset, min_denom_1, out_ptr(zerodiv))
-                if zerodiv[0]:
-                    store[Int32](status, INVALID_GEOMETRY)
+                var q = divzero(normal[k], -offset, min_denom_1, zerodiv)
+                if zerodiv:
+                    status[] = INVALID_GEOMETRY
                     qhm_halfspace_free(handle)
-                    return 0
-                var val = q + load[Float64](feasible, k)
+                    return None
+                var val = q + feasible[k]
                 if not isfinite(val):
-                    store[Int32](status, INVALID_GEOMETRY)
+                    status[] = INVALID_GEOMETRY
                     qhm_halfspace_free(handle)
-                    return 0
-                store[Float64](base + UInt64(k * 8), val)
+                    return None
+                base[k] = val
         nf += 1
-        facet = ptr(facet, FACET_next)
+        facet = facet[].next
     if nf != Int(facets):
-        store[Int32](status, INVALID_GEOMETRY)
+        status[] = INVALID_GEOMETRY
         qhm_halfspace_free(handle)
-        return 0
-    store[Int32](status, 0)
+        return None
+    status[] = 0
     return handle
 
 
 @export("qhm_halfspace_compute")
 def qhm_halfspace_compute(
-    halfspaces: UInt64, count: Int32, dim: Int32, interior: UInt64, status: UInt64
-) abi("C") -> UInt64:
-    store[Int32](status, INVALID_INPUT)
+    halfspaces: Ref[Float64], count: Int32, dim: Int32, interior: Ref[Float64], status: Ref[Int32]
+) abi("C") -> Ref[HalfspaceRecord]:
+    status[] = INVALID_INPUT
     var stride = dim + 1
     if not halfspaces or not interior or dim < 2 or dim > 32 or count <= dim or count > INT_MAX // stride:
-        return 0
+        return None
     if not validate_finite(halfspaces, Int(count) * Int(stride)) or not validate_finite(interior, Int(dim)):
-        return 0
-    var qh = external_call["malloc", UInt64](UInt64(QH_SIZE))
-    var errors = external_call["fopen", UInt64](cstr("/dev/null"), cstr("w"))
-    var command = external_call["strdup", UInt64](cstr("qhull H"))
+        return None
+    var qh = external_call["malloc", Ref[QhT]](UInt64(size_of[QhT]()))
+    var errors = external_call["fopen", Ref[NoneType]](cstr("/dev/null"), cstr("w"))
+    var command = external_call["strdup", Ref[UInt8]](cstr("qhull H"))
     if not qh or not errors or not command:
         if errors:
             _ = external_call["fclose", c_int](errors)
         external_call["free", NoneType](command)
         external_call["free", NoneType](qh)
-        store[Int32](status, ALLOCATION_FAILED)
-        return 0
-    var handle: UInt64 = 0
+        status[] = ALLOCATION_FAILED
+        return None
+    var handle = Ref[HalfspaceRecord]()
     var initialized = False
     try:
         zero(qh, errors)
         initialized = True
-        var start_code = new_qhull_begin(qh, stride, count, halfspaces, command, 0, errors)
+        var start_code = new_qhull_begin(qh, stride, count, halfspaces, command, None, errors)
         if start_code != new_qhull_continue:
-            store[Int32](status, start_code if start_code else INVALID_GEOMETRY)
+            status[] = start_code if start_code else INVALID_GEOMETRY
         else:
-            set_u32(qh, QH_NOerrexit, 0)
+            qh[].NOerrexit = False
             initflags(qh, command)
-            var feasible = qh_malloc(UInt64(dim) * 8)
+            var feasible = qh_malloc[Float64](UInt64(dim) * 8)
             if not feasible:
-                set_u32(qh, QH_NOerrexit, 1)
-                store[Int32](status, ALLOCATION_FAILED)
+                qh[].NOerrexit = True
+                status[] = ALLOCATION_FAILED
             else:
                 _ = external_call["memcpy", UInt64](feasible, interior, UInt64(dim) * 8)
-                set_ptr(qh, QH_feasible_point, feasible)
+                qh[].feasible_point = feasible
                 var dual = sethalfspace_all(qh, stride, count, halfspaces, feasible)
-                init_B(qh, dual, count, dim, 1)
+                init_B(qh, dual, count, dim, True)
                 qhull(qh)
                 check_output(qh)
                 prepare_output(qh)
-                set_u32(qh, QH_NOerrexit, 1)
+                qh[].NOerrexit = True
                 handle = collect_halfspace(qh, dim, feasible, status)
     except failure:
-        set_u32(qh, QH_NOerrexit, 1)
-        store[Int32](status, failure.code)
+        qh[].NOerrexit = True
+        status[] = failure.code
     if initialized:
         try:
-            freeqhull_native(qh, 0)
+            freeqhull_native(qh, False)
         except failure:
             qhm_halfspace_free(handle)
-            handle = 0
-            store[Int32](status, failure.code)
-        var curlong = Array[Int32, 1](fill=0)
-        var totlong = Array[Int32, 1](fill=0)
-        mem_freeshort(qh, out_ptr(curlong), out_ptr(totlong))
-        if curlong[0] or totlong[0]:
+            handle = None
+            status[] = failure.code
+        var curlong = Int32(0)
+        var totlong = Int32(0)
+        mem_freeshort(qh, curlong, totlong)
+        if curlong or totlong:
             qhm_halfspace_free(handle)
-            handle = 0
-            store[Int32](status, CLEANUP_FAILED)
+            handle = None
+            status[] = CLEANUP_FAILED
     _ = external_call["fclose", c_int](errors)
     external_call["free", NoneType](command)
     external_call["free", NoneType](qh)
@@ -548,29 +523,28 @@ def qhm_halfspace_compute(
 
 
 def compute_inradius_validated(
-    ws: UInt64, points: UInt64, count: Int32, dim: Int32, size: Int, center: UInt64, status: UInt64
+    ws: Ref[Workspace], points: Ref[Float64], count: Int32, dim: Int32, size: Int, center: Ref[Float64], status: Ref[Int32]
 ) -> Float64:
-    var state = workspace(ws)
-    if state[].poisoned:
-        store[Int32](status, CLEANUP_FAILED)
+    if ws[].poisoned:
+        status[] = CLEANUP_FAILED
         return 0.0
     var required = UInt64(size) * 8
-    if state[].capacity < required:
-        var capacity = state[].capacity * 2
+    if ws[].capacity < required:
+        var capacity = ws[].capacity * 2
         if capacity < required:
             capacity = required
         if capacity > UInt64(INT_MAX) * 8:
             capacity = UInt64(INT_MAX) * 8
-        var resized = external_call["realloc", UInt64](state[].coordinates, capacity)
+        var resized = external_call["realloc", Ref[Float64]](ws[].coordinates, capacity)
         if not resized:
-            store[Int32](status, ALLOCATION_FAILED)
+            status[] = ALLOCATION_FAILED
             return 0.0
-        state[].coordinates = resized
-        state[].capacity = capacity
-    var command = state[].command
-    var qh = state[].qh
-    var errors = state[].errors
-    var coordinates = state[].coordinates
+        ws[].coordinates = resized
+        ws[].capacity = capacity
+    var command = ws[].command
+    var qh = ws[].qh
+    var errors = ws[].errors
+    var coordinates = ws[].coordinates
     _ = external_call["memcpy", UInt64](coordinates, points, required)
     _ = external_call["memcpy", UInt64](command, cstr("qhull"), UInt64(6))
     var radius = 0.0
@@ -578,64 +552,64 @@ def compute_inradius_validated(
     try:
         zero(qh, errors)
         initialized = True
-        var code = new_qhull(qh, dim, count, coordinates, 0, command, 0, errors)
+        var code = new_qhull(qh, dim, count, coordinates, False, command, None, errors)
         if code:
-            store[Int32](status, code)
+            status[] = code
         else:
             var has_facet = False
             var ok = True
             var max_dist = 0.0
-            var facet = ptr(qh, QH_facet_list)
-            while facet and ptr(facet, FACET_next):
-                if flag(facet, FACET_flipped_BIT) or flag(facet, FACET_visible_BIT):
-                    facet = ptr(facet, FACET_next)
+            var facet = qh[].facet_list
+            while facet and facet[].next:
+                if facet[].has(Facet.FLIPPED) or facet[].has(Facet.VISIBLE):
+                    facet = facet[].next
                     continue
-                var normal = ptr(facet, FACET_normal)
+                var normal = facet[].normal
                 if not normal:
                     ok = False
                     break
-                var dist = f64(facet, FACET_offset)
+                var dist = facet[].offset
                 if center:
                     for k in range(Int(dim)):
-                        dist += load[Float64](normal, k) * load[Float64](center, k)
+                        dist += normal[k] * center[k]
                 if not isfinite(dist):
                     ok = False
                     break
                 if not has_facet or dist > max_dist:
                     max_dist = dist
                     has_facet = True
-                facet = ptr(facet, FACET_next)
+                facet = facet[].next
             if not ok or not has_facet:
-                store[Int32](status, INVALID_GEOMETRY)
+                status[] = INVALID_GEOMETRY
             else:
                 radius = -max_dist if max_dist < 0.0 else 0.0
-                store[Int32](status, 0)
+                status[] = 0
     except failure:
-        store[Int32](status, failure.code)
+        status[] = failure.code
     if initialized:
         try:
-            freeqhull_native(qh, 0)
+            freeqhull_native(qh, False)
         except failure:
             radius = 0.0
-            store[Int32](status, failure.code)
-            state[].poisoned = True
-        var curlong = Array[Int32, 1](fill=0)
-        var totlong = Array[Int32, 1](fill=0)
-        mem_freeshort(qh, out_ptr(curlong), out_ptr(totlong))
-        if curlong[0] or totlong[0]:
+            status[] = failure.code
+            ws[].poisoned = True
+        var curlong = Int32(0)
+        var totlong = Int32(0)
+        mem_freeshort(qh, curlong, totlong)
+        if curlong or totlong:
             radius = 0.0
-            store[Int32](status, CLEANUP_FAILED)
-            state[].poisoned = True
+            status[] = CLEANUP_FAILED
+            ws[].poisoned = True
     else:
-        state[].poisoned = True
+        ws[].poisoned = True
     return radius
 
 
 @export("qhm_workspace_inradius")
 def qhm_workspace_inradius(
-    ws: UInt64, points: UInt64, count: Int32, dim: Int32, center: UInt64, status: UInt64
+    ws: Ref[Workspace], points: Ref[Float64], count: Int32, dim: Int32, center: Ref[Float64], status: Ref[Int32]
 ) abi("C") -> Float64:
-    store[Int32](status, INVALID_INPUT)
+    status[] = INVALID_INPUT
     var size = validate_points(points, count, dim)
     if not ws or not size:
         return 0.0
@@ -646,9 +620,9 @@ def qhm_workspace_inradius(
 
 @export("qhm_inradius")
 def qhm_inradius(
-    points: UInt64, count: Int32, dim: Int32, center: UInt64, status: UInt64
+    points: Ref[Float64], count: Int32, dim: Int32, center: Ref[Float64], status: Ref[Int32]
 ) abi("C") -> Float64:
-    store[Int32](status, INVALID_INPUT)
+    status[] = INVALID_INPUT
     var size = validate_points(points, count, dim)
     if not size:
         return 0.0
@@ -656,7 +630,7 @@ def qhm_inradius(
         return 0.0
     var ws = qhm_workspace_create()
     if not ws:
-        store[Int32](status, ALLOCATION_FAILED)
+        status[] = ALLOCATION_FAILED
         return 0.0
     var result = compute_inradius_validated(ws, points, count, dim, size, center, status)
     qhm_workspace_free(ws)

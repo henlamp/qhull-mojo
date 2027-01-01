@@ -145,7 +145,9 @@ def native_formats():
                 raise ValueError(f"Unresolved format in {path.name}: {expr}")
             expected = argument_types(fmt)
             actual = [arg.split("(", 1)[0].strip() for arg in args[pos+3:]]
-            actual = ["cptr" if kind == "cformat" else kind for kind in actual]
+            # a pointer is given by its address
+            actual = ["cptr" if kind == "cformat" or arg.rstrip().endswith(".address") else kind
+                      for kind, arg in zip(actual, args[pos+3:], strict=True)]
             if path.name == "cprintf.mojo" and code == "6241" and actual == ["fmt"]:
                 actual = ["cptr"]  # CPtr parameter of print_before.
             if expected != actual:

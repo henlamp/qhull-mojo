@@ -6,7 +6,7 @@ stat_r.h say what each field is for."""
 from std.collections import Array
 from std.sys import CompilationTarget
 
-from layout.common import ZEND, ZTYPEend, qh_PRINTEND
+from layout.common import ZEND, ZTYPEend, qh_DUPLICATEridge, qh_MERGEridge, qh_PRINTEND
 from refs import CBool, Ref, Set
 
 comptime JumpBuffer = Array[UInt32, 48] if CompilationTarget.is_macos() else Array[UInt64, 25]
@@ -44,6 +44,9 @@ struct Facet:
     var offset: Float64
     var normal: Ref[Float64]
     var f: Ref[Facet]
+    """One field with six names in C: of a visible facet its replacement, of a new one of a merge cycle the next facet of
+    the cycle (samecycle), of a horizon facet the last one (newcycle), of a facet of a triangulation the one that owns its
+    normal (triowner), or while that is under way the visible one it stands for (trivisible); and see area()."""
     var center: Ref[Float64]
     var previous: Ref[Facet]
     var next: Ref[Facet]
@@ -60,6 +63,19 @@ struct Facet:
     @inline(.always)
     def has(self, flag: Int) -> Bool:
         return self.flags >> UInt32(flag) & 1 != 0
+
+    @inline(.always)
+    def area(self) -> ref[MutUntrackedOrigin] Float64:
+        """What the field f holds if ISAREA is on."""
+        return Ref(to=self.f).of[Float64]()[]
+
+    @inline(.always)
+    def nummerge(self) -> UInt32:
+        return self.flags & 511
+
+    @inline(.always)
+    def set_nummerge(mut self, count: UInt32):
+        self.flags = self.flags & ~UInt32(511) | count & 511
 
     @inline(.always)
     def put(mut self, flag: Int, on: Bool):
@@ -130,6 +146,11 @@ struct Merge:
     var mergetype: Int32
 
 
+struct FreeObject:
+    """What lies in memory that is given back, and at the start of a buffer: the next one of the list."""
+    var next: Ref[FreeObject]
+
+
 struct QhMem:
     """Qhull's own memory lists (qhmemT)."""
     var BUFsize: Int32
@@ -138,11 +159,11 @@ struct QhMem:
     var NUMsizes: Int32
     var LASTsize: Int32
     var ALIGNmask: Int32
-    var freelists: Ref[Ref[NoneType]]
+    var freelists: Ref[Ref[FreeObject]]
     var sizetable: Ref[Int32]
     var indextable: Ref[Int32]
-    var curbuffer: Ref[NoneType]
-    var freemem: Ref[NoneType]
+    var curbuffer: Ref[FreeObject]
+    var freemem: Ref[UInt8]
     var freesize: Int32
     var tempstack: Set[NoneType]
     var ferr: Ref[NoneType]
@@ -163,15 +184,28 @@ struct QhMem:
     var totlarger: Int32
 
 
+struct Statistic:
+    """A count or a real number, as the type of the statistic says (intrealT)."""
+    var word: UInt64
+
+    @inline(.always)
+    def count(self) -> ref[MutUntrackedOrigin] Int32:
+        return Ref(to=self).of[Int32]()[]
+
+    @inline(.always)
+    def real(self) -> ref[MutUntrackedOrigin] Float64:
+        return Ref(to=self).of[Float64]()[]
+
+
 struct QhStat:
     """What is counted, by the numbers of the statistics (qhstatT)."""
-    var stats: Array[UInt64, ZEND]
+    var stats: Array[Statistic, ZEND]
     var id: Array[UInt8, ZEND + 10]
     var doc: Array[Ref[UInt8], ZEND]
     var count: Array[Int16, ZEND]
-    var type: Array[UInt8, ZEND]
+    var type: Array[Int8, ZEND]
     var printed: Array[UInt8, ZEND]
-    var init: Array[UInt64, Int(ZTYPEend)]
+    var init: Array[Statistic, Int(ZTYPEend)]
     var next: Int32
     var precision: Int32
     var vridges: Int32
@@ -440,3 +474,9 @@ struct QhT:
     var cpp_user: Ref[NoneType]
     var qhmem: QhMem
     var qhstat: QhStat
+
+
+comptime MERGE_RIDGE = Ref[Facet](qh_MERGEridge)
+"""In the place of a neighbor: the ridge to it is to be merged."""
+comptime DUPLICATE_RIDGE = Ref[Facet](qh_DUPLICATEridge)
+"""In the place of a neighbor: more than two facets share the ridge."""

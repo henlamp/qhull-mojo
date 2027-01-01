@@ -1,23 +1,6 @@
-# Copyright 2026 henlamp.
-# SPDX-License-Identifier: Apache-2.0
-"""Read and write C ABI object fields in place."""
-from std.memory import Pointer
+# Copyright 2026 henlamp. SPDX-License-Identifier: Apache-2.0
+"""A division that stays behind its test."""
 from std.sys import CompilationTarget, inlined_assembly
-
-
-@inline(.always)
-def at[T: AnyType](address: UInt64) -> Pointer[T, MutUntrackedOrigin]:
-    return Pointer[T, MutUntrackedOrigin](unsafe_from_address=Int(address))
-
-
-@inline(.always)
-def load[T: TrivialRegisterPassable](address: UInt64, index: Int = 0) -> T:
-    return Pointer[T, MutUntrackedOrigin](unsafe_from_address=Int(address))[unsafe_offset=index]
-
-
-@inline(.always)
-def store[T: TrivialRegisterPassable](address: UInt64, value: T):
-    Pointer[T, MutUntrackedOrigin](unsafe_from_address=Int(address))[unsafe_offset=0] = value
 
 
 @inline(.always)

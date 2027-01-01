@@ -3,25 +3,22 @@
 # SPDX-License-Identifier: LicenseRef-Qhull
 """Qhull's statistics (stat_r.c, qh_KEEPstatistics 1).
 
-The statistics live in qhT.qhstat (qhstatT): stats[ZEND] (an 8-byte union of int i and realT r), and
+The statistics live in qhT.qhstat (qhstatT): stats[ZEND] (Statistic), and
 per statistic its doc string, count statistic (short), type (char) and printed flag; id[] lists the
 statistics in print order. The qh_allstatA ... qh_allstatI tables below are generated from stat_r.c
 (one zdef per zdef_ line, in the same order)."""
 from qhull_errors import QhullFailure
-from cstdio import cptr, cformat, stderr_file, VERSION
-from std.collections import Array
+from cstdio import cformat, stderr_file, VERSION
 from std.math import sqrt
-from raw import load, store
-from qhull import cstr, errexit, f64, fprintf, fprintf_stderr, i32, ptr, qh_exit, set_f64, set_i32, \
-    set_u32, u32, flag, set_flag, bits, out_ptr, out_addr, IntOut, RealOut, MaybeInt
+from qhull import Maybe, cstr, errexit, fprintf, fprintf_stderr, maybe, qh_exit
 from qhull_layout import *
-from qhull_set import elem_addr, set_size
+from qhull_set import set_size
 from qhull_geom import distplane_value, getangle
 from qhull_mem import mem_statistics
 from qhull_poly2 import checklists
+from refs import Ref
+from structs import DUPLICATE_RIDGE, Facet, MERGE_RIDGE, QhT, Statistic, Vertex
 
-comptime STAT = QH_qhstat
-comptime STATS = STAT + QHSTAT_stats
 comptime INT_MAX: Int32 = 2147483647
 comptime INT_MIN: Int32 = -2147483648
 
@@ -29,118 +26,98 @@ comptime INT_MIN: Int32 = -2147483648
 # --- the stat_r.h macros ---
 
 @inline(.always)
-def zval_(qh: UInt64, id: Int) -> Int32:
-    return i32(qh, STATS + 8 * id)
+def statistic(qh: Ref[QhT], id: Int) -> ref[MutUntrackedOrigin] Statistic:
+    return Ref(to=qh[].qhstat.stats).of[Statistic]()[id]
 
 
 @inline(.always)
-def set_zval(qh: UInt64, id: Int, value: Int32):
-    set_i32(qh, STATS + 8 * id, value)
+def zval_(qh: Ref[QhT], id: Int) -> ref[MutUntrackedOrigin] Int32:
+    return statistic(qh, id).count()
 
 
 @inline(.always)
-def wval_(qh: UInt64, id: Int) -> Float64:
-    return f64(qh, STATS + 8 * id)
+def wval_(qh: Ref[QhT], id: Int) -> ref[MutUntrackedOrigin] Float64:
+    return statistic(qh, id).real()
 
 
 @inline(.always)
-def set_wval(qh: UInt64, id: Int, value: Float64):
-    set_f64(qh, STATS + 8 * id, value)
+def zinc_(qh: Ref[QhT], id: Int):
+    zval_(qh, id) += 1
 
 
 @inline(.always)
-def zinc_(qh: UInt64, id: Int):
-    set_zval(qh, id, zval_(qh, id) + 1)
+def zadd_(qh: Ref[QhT], id: Int, value: Int32):
+    zval_(qh, id) += value
 
 
 @inline(.always)
-def zadd_(qh: UInt64, id: Int, value: Int32):
-    set_zval(qh, id, zval_(qh, id) + value)
-
-
-@inline(.always)
-def zmax_(qh: UInt64, id: Int, value: Int32):
+def zmax_(qh: Ref[QhT], id: Int, value: Int32):
     """maximize_(stats[id].i, value)."""
     if zval_(qh, id) < value:
-        set_zval(qh, id, value)
+        zval_(qh, id) = value
 
 
 @inline(.always)
-def wadd_(qh: UInt64, id: Int, value: Float64):
-    set_wval(qh, id, wval_(qh, id) + value)
+def wadd_(qh: Ref[QhT], id: Int, value: Float64):
+    wval_(qh, id) += value
 
 
 @inline(.always)
-def wmax_(qh: UInt64, id: Int, value: Float64):
+def wmax_(qh: Ref[QhT], id: Int, value: Float64):
     if wval_(qh, id) < value:
-        set_wval(qh, id, value)
+        wval_(qh, id) = value
 
 
 @inline(.always)
-def wmin_(qh: UInt64, id: Int, value: Float64):
+def wmin_(qh: Ref[QhT], id: Int, value: Float64):
     if wval_(qh, id) > value:
-        set_wval(qh, id, value)
+        wval_(qh, id) = value
 
 
-@inline(.always)
-def stat_type(qh: UInt64, id: Int) -> Int32:
-    return Int32(load[Int8](qh + UInt64(STAT + QHSTAT_type + id)))
+def stat_type(qh: Ref[QhT], id: Int) -> Int32:
+    return Int32(qh[].qhstat.type[id])
 
 
-@inline(.always)
-def stat_count(qh: UInt64, id: Int) -> Int32:
-    return Int32(load[Int16](qh + UInt64(STAT + QHSTAT_count + 2 * id)))
+def stat_count(qh: Ref[QhT], id: Int) -> Int32:
+    return Int32(qh[].qhstat.count[id])
 
 
-@inline(.always)
-def stat_doc(qh: UInt64, id: Int) -> UInt64:
-    return ptr(qh, STAT + QHSTAT_doc + 8 * id)
+def stat_id(qh: Ref[QhT], i: Int) -> Int:
+    return Int(qh[].qhstat.id[i])
 
 
-@inline(.always)
-def stat_id(qh: UInt64, i: Int) -> Int:
-    return Int(load[UInt8](qh + UInt64(STAT + QHSTAT_id + i)))
+def stat_printed(qh: Ref[QhT], id: Int) -> Bool:
+    return qh[].qhstat.printed[id] != 0
 
 
-@inline(.always)
-def stat_printed(qh: UInt64, id: Int) -> Bool:
-    return load[UInt8](qh + UInt64(STAT + QHSTAT_printed + id)) != 0
+def initial(qh: Ref[QhT], stype: Int32) -> ref[MutUntrackedOrigin] Statistic:
+    """What a statistic of this type starts from."""
+    return Ref(to=qh[].qhstat.init).of[Statistic]()[Int(UInt8(stype))]
 
 
-@inline(.always)
-def init_i(qh: UInt64, stype: Int32) -> Int32:
-    return i32(qh, STAT + QHSTAT_init + 8 * Int(UInt8(stype)))
-
-
-@inline(.always)
-def init_r(qh: UInt64, stype: Int32) -> Float64:
-    return f64(qh, STAT + QHSTAT_init + 8 * Int(UInt8(stype)))
-
-
-@inline(.always)
-def count_i(qh: UInt64, id: Int) -> Int32:
+def count_i(qh: Ref[QhT], id: Int) -> Int32:
     return zval_(qh, Int(UInt8(stat_count(qh, id) & 0xFF)))
 
 
-def zdef(qh: UInt64, stype: Int32, name: Int, doc: UInt64, cnt: Int):
+def zdef(qh: Ref[QhT], stype: Int32, name: Int, doc: Ref[UInt8], cnt: Int):
     """zdef_ / zzdef_: appends statistic name to the print order with its doc, type and count."""
-    var next = Int(i32(qh, STAT + QHSTAT_next))
-    store[UInt8](qh + UInt64(STAT + QHSTAT_id + next), UInt8(name))
-    set_i32(qh, STAT + QHSTAT_next, Int32(next + 1))
-    store[UInt64](qh + UInt64(STAT + QHSTAT_doc + 8 * name), doc)
-    store[Int16](qh + UInt64(STAT + QHSTAT_count + 2 * name), Int16(cnt))
-    store[Int8](qh + UInt64(STAT + QHSTAT_type + name), Int8(stype))
+    ref stat = qh[].qhstat
+    stat.id[Int(stat.next)] = UInt8(name)
+    stat.next += 1
+    stat.doc[name] = doc
+    stat.count[name] = Int16(cnt)
+    stat.type[name] = Int8(stype)
 
 
-def allstat_a(qh: UInt64):
+def allstat_a(qh: Ref[QhT]):
     zdef(qh, zdoc, Zdoc2, cstr("precision statistics"), -1)
-    zdef(qh, zinc, Znewvertex, UInt64(0), -1)
+    zdef(qh, zinc, Znewvertex, None, -1)
     zdef(qh, wadd, Wnewvertex, cstr("ave. distance of a new vertex to a facet"), Znewvertex)
     zdef(qh, wmax, Wnewvertexmax, cstr("max. distance of a new vertex to a facet"), -1)
     zdef(qh, wmax, Wvertexmax, cstr("max. distance of an output vertex to a facet"), -1)
     zdef(qh, wmin, Wvertexmin, cstr("min. distance of an output vertex to a facet"), -1)
     zdef(qh, wmin, Wmindenom, cstr("min. denominator in hyperplane computation"), -1)
-    set_i32(qh, QH_qhstat + QHSTAT_precision, i32(qh, QH_qhstat + QHSTAT_next))
+    qh[].qhstat.precision = qh[].qhstat.next
     zdef(qh, zdoc, Zdoc3, cstr("precision problems (corrected unless 'Q0' or an error)"), -1)
     zdef(qh, zinc, Zcoplanarridges, cstr("coplanar half ridges in output"), -1)
     zdef(qh, zinc, Zconcaveridges, cstr("concave half ridges in output"), -1)
@@ -156,7 +133,7 @@ def allstat_a(qh: UInt64):
     zdef(qh, zinc, Zflipridge2, cstr("dupridges with flip facet into good flip neighbor"), -1)
 
 
-def allstat_b(qh: UInt64):
+def allstat_b(qh: Ref[QhT]):
     zdef(qh, zdoc, Zdoc1, cstr("summary information"), -1)
     zdef(qh, zinc, Zvertices, cstr("number of vertices in output"), -1)
     zdef(qh, zinc, Znumfacets, cstr("number of facets in output"), -1)
@@ -178,7 +155,7 @@ def allstat_b(qh: UInt64):
     zdef(qh, zinc, Zpostfacets, cstr("facets before post merge"), -1)
     zdef(qh, zadd, Znummergetot, cstr("average merges per facet (at most 511)"), Znumfacets)
     zdef(qh, zmax, Znummergemax, cstr("  maximum merges for a facet (at most 511)"), -1)
-    zdef(qh, zinc, Zangle, UInt64(0), -1)
+    zdef(qh, zinc, Zangle, None, -1)
     zdef(qh, wadd, Wangle, cstr("average cosine (angle) of facet normals for all ridges"), Zangle)
     zdef(qh, wmax, Wanglemax, cstr("  maximum cosine of facet normals (flatest) across a ridge"), -1)
     zdef(qh, wmin, Wanglemin, cstr("  minimum cosine of facet normals (sharpest) across a ridge"), -1)
@@ -187,7 +164,7 @@ def allstat_b(qh: UInt64):
     zdef(qh, wmin, Wareamin, cstr("  minimum facet area"), -1)
 
 
-def allstat_c(qh: UInt64):
+def allstat_c(qh: Ref[QhT]):
     zdef(qh, zdoc, Zdoc9, cstr("build hull statistics"), -1)
     zdef(qh, zinc, Zprocessed, cstr("points processed"), -1)
     zdef(qh, zinc, Zretry, cstr("retries due to precision problems"), -1)
@@ -222,7 +199,7 @@ def allstat_c(qh: UInt64):
     zdef(qh, zinc, Zcheckpart, cstr("  ave. distance tests per check"), Ztotcheck)
 
 
-def allstat_d(qh: UInt64):
+def allstat_d(qh: Ref[QhT]):
     zdef(qh, zinc, Zvisit, cstr("resets of visit_id"), -1)
     zdef(qh, zinc, Zvvisit, cstr("  resets of vertex_visit"), -1)
     zdef(qh, zmax, Zvisit2max, cstr("  max visit_id/2"), -1)
@@ -250,7 +227,7 @@ def allstat_d(qh: UInt64):
     zdef(qh, zinc, Zparttwisted, cstr("  repartitioned coplanar points above a twisted facet"), -1)
 
 
-def allstat_e(qh: UInt64):
+def allstat_e(qh: Ref[QhT]):
     zdef(qh, zinc, Zpartinside, cstr("inside points"), -1)
     zdef(qh, zinc, Zpartnear, cstr("  near inside points kept with a facet"), -1)
     zdef(qh, zinc, Zcoplanarinside, cstr("  inside points that were coplanar with a facet"), -1)
@@ -273,7 +250,7 @@ def allstat_e(qh: UInt64):
     zdef(qh, zinc, Zcomputefurthest, cstr("distance tests for computing furthest"), -1)
 
 
-def allstat_e2(qh: UInt64):
+def allstat_e2(qh: Ref[QhT]):
     zdef(qh, zdoc, Zdoc5, cstr("statistics for matching ridges"), -1)
     zdef(qh, zinc, Zhashlookup, cstr("total lookups for matching ridges of new facets"), -1)
     zdef(qh, zinc, Zhashtests, cstr("average number of tests to match a ridge"), Zhashlookup)
@@ -295,7 +272,7 @@ def allstat_e2(qh: UInt64):
     zdef(qh, zinc, Ztwistedridge, cstr("twisted ridges in getmergeset"), -1)
 
 
-def allstat_f(qh: UInt64):
+def allstat_f(qh: Ref[QhT]):
     zdef(qh, zdoc, Zdoc7, cstr("statistics for merging"), -1)
     zdef(qh, zinc, Zpremergetot, cstr("merge iterations"), -1)
     zdef(qh, zadd, Zmergeinittot, cstr("ave. initial non-convex ridges per iteration"), Zpremergetot)
@@ -327,7 +304,7 @@ def allstat_f(qh: UInt64):
     zdef(qh, zadd, Ztestvneighbor, cstr("non-convex vertex neighbors"), -1)
 
 
-def allstat_g(qh: UInt64):
+def allstat_g(qh: Ref[QhT]):
     zdef(qh, zinc, Zacoplanar, cstr("merges due to angle coplanar facets"), -1)
     zdef(qh, wadd, Wacoplanartot, cstr("  average merge distance"), Zacoplanar)
     zdef(qh, wmax, Wacoplanarmax, cstr("  maximum merge distance"), -1)
@@ -357,7 +334,7 @@ def allstat_g(qh: UInt64):
     zdef(qh, wmax, Wtwistedmax, cstr("  maximum merge distance"), -1)
 
 
-def allstat_h(qh: UInt64):
+def allstat_h(qh: Ref[QhT]):
     zdef(qh, zdoc, Zdoc8, cstr("statistics for vertex merges"), -1)
     zdef(qh, zinc, Zpinchduplicate, cstr("merge pinched vertices for a duplicate ridge"), -1)
     zdef(qh, zinc, Zpinchedvertex, cstr("merge pinched vertices for a dupridge"), -1)
@@ -380,7 +357,7 @@ def allstat_h(qh: UInt64):
     zdef(qh, zinc, Zintersect, cstr("intersections found redundant vertices"), -1)
     zdef(qh, zadd, Zintersecttot, cstr("   ave. number found per vertex"), Zintersect)
     zdef(qh, zmax, Zintersectmax, cstr("   max. found for a vertex"), -1)
-    zdef(qh, zinc, Zvertexridge, UInt64(0), -1)
+    zdef(qh, zinc, Zvertexridge, None, -1)
     zdef(qh, zadd, Zvertexridgetot, cstr("  ave. number of ridges per tested vertex"), Zvertexridge)
     zdef(qh, zmax, Zvertexridgemax, cstr("  max. number of ridges per tested vertex"), -1)
     zdef(qh, zdoc, Zdoc10, cstr("memory usage statistics (in bytes)"), -1)
@@ -390,8 +367,8 @@ def allstat_h(qh: UInt64):
     zdef(qh, zadd, Zmemridges, cstr("for ridges and their vertex sets"), -1)
 
 
-def allstat_i(qh: UInt64):
-    set_i32(qh, QH_qhstat + QHSTAT_vridges, i32(qh, QH_qhstat + QHSTAT_next))
+def allstat_i(qh: Ref[QhT]):
+    qh[].qhstat.vridges = qh[].qhstat.next
     zdef(qh, zdoc, Zdoc11, cstr("Voronoi ridge statistics"), -1)
     zdef(qh, zinc, Zridge, cstr("non-simplicial Voronoi vertices for all ridges"), -1)
     zdef(qh, wadd, Wridge, cstr("  ave. distance to ridge"), Zridge)
@@ -414,76 +391,76 @@ def allstat_i(qh: UInt64):
     zdef(qh, zinc, Ztridegen, cstr("degenerate new facets in output (same ridge)"), -1)
 
 
-def allstatistics(qh: UInt64):
+def allstatistics(qh: Ref[QhT]):
     """qh_allstatistics: resets the printed flag of every statistic."""
     var i = ZEND
     while i:
         i -= 1
-        store[UInt8](qh + UInt64(STAT + QHSTAT_printed + i), 0)
+        qh[].qhstat.printed[i] = 0
 
 
 @inline(.always)
-def addr(qh: UInt64, offset: Int) -> UInt64:
+def addr(qh: Ref[QhT], offset: Int) -> UInt64:
     return qh + UInt64(offset)
 
 
-def collectstatistics(qh: UInt64) raises QhullFailure:
+def collectstatistics(qh: Ref[QhT]) raises QhullFailure:
     """qh_collectstatistics: collects the statistics of qh.facet_list."""
     var dist: Float64
-    set_u32(qh, QH_old_randomdist, u32(qh, QH_RANDOMdist))
-    set_u32(qh, QH_RANDOMdist, 0)
-    set_zval(qh, Zmempoints, i32(qh, QH_num_points) * i32(qh, QH_normal_size) + Int32(QH_SIZE))
-    set_zval(qh, Zmemfacets, 0)
-    set_zval(qh, Zmemridges, 0)
-    set_zval(qh, Zmemvertices, 0)
-    set_zval(qh, Zangle, 0)
-    set_wval(qh, Wangle, 0.0)
-    set_zval(qh, Znumridges, 0)
-    set_zval(qh, Znumfacets, 0)
-    set_zval(qh, Znumneighbors, 0)
-    set_zval(qh, Znumvertices, 0)
-    set_zval(qh, Znumvneighbors, 0)
-    set_zval(qh, Znummergetot, 0)
-    set_zval(qh, Znummergemax, 0)
-    set_zval(qh, Zvertices, i32(qh, QH_num_vertices) - set_size(qh, ptr(qh, QH_del_vertices)))
-    if u32(qh, QH_MERGING) or u32(qh, QH_APPROXhull) or f64(qh, QH_JOGGLEmax) < REALmax / 2:
-        wmax_(qh, Wmaxoutside, f64(qh, QH_max_outside))
-    if u32(qh, QH_MERGING):
-        wmin_(qh, Wminvertex, f64(qh, QH_min_vertex))
-    if checklists(qh, ptr(qh, QH_facet_list)) == 0:
-        fprintf(qh, 6373, cptr(ptr(qh, QH_ferr)), cformat("qhull internal error: qh_checklists failed on qh_collectstatistics\n"))
-        if not u32(qh, QH_ERREXITcalled):
+    qh[].old_randomdist = qh[].RANDOMdist
+    qh[].RANDOMdist = False
+    zval_(qh, Zmempoints) = qh[].num_points * qh[].normal_size + Int32(QH_SIZE)
+    zval_(qh, Zmemfacets) = 0
+    zval_(qh, Zmemridges) = 0
+    zval_(qh, Zmemvertices) = 0
+    zval_(qh, Zangle) = 0
+    wval_(qh, Wangle) = 0.0
+    zval_(qh, Znumridges) = 0
+    zval_(qh, Znumfacets) = 0
+    zval_(qh, Znumneighbors) = 0
+    zval_(qh, Znumvertices) = 0
+    zval_(qh, Znumvneighbors) = 0
+    zval_(qh, Znummergetot) = 0
+    zval_(qh, Znummergemax) = 0
+    zval_(qh, Zvertices) = qh[].num_vertices - set_size(qh, qh[].del_vertices)
+    if qh[].MERGING or qh[].APPROXhull or qh[].JOGGLEmax < REALmax / 2:
+        wmax_(qh, Wmaxoutside, qh[].max_outside)
+    if qh[].MERGING:
+        wmin_(qh, Wminvertex, qh[].min_vertex)
+    if not checklists(qh, qh[].facet_list):
+        fprintf(qh, 6373, qh[].ferr.address, cformat("qhull internal error: qh_checklists failed on qh_collectstatistics\n"))
+        if not qh[].ERREXITcalled:
             errexit(qh, qh_ERRqhull)
     # FORALLfacets: facet && facet->next
-    var facet = ptr(qh, QH_facet_list)
-    while facet and ptr(facet, FACET_next):
-        set_flag(facet, FACET_seen_BIT, False)
-        facet = ptr(facet, FACET_next)
-    if u32(qh, QH_DELAUNAY):
-        facet = ptr(qh, QH_facet_list)
-        while facet and ptr(facet, FACET_next):
-            if UInt32(flag(facet, FACET_upperdelaunay_BIT)) != u32(qh, QH_UPPERdelaunay):
-                set_flag(facet, FACET_seen_BIT, True)  # remove from angle statistics
-            facet = ptr(facet, FACET_next)
-    var hull_dim = i32(qh, QH_hull_dim)
-    facet = ptr(qh, QH_facet_list)
-    while facet and ptr(facet, FACET_next):
+    var facet = qh[].facet_list
+    while facet and facet[].next:
+        facet[].put(Facet.SEEN, False)
+        facet = facet[].next
+    if qh[].DELAUNAY:
+        facet = qh[].facet_list
+        while facet and facet[].next:
+            if facet[].has(Facet.UPPERDELAUNAY) != Bool(qh[].UPPERdelaunay):
+                facet[].put(Facet.SEEN, True)  # remove from angle statistics
+            facet = facet[].next
+    var hull_dim = qh[].hull_dim
+    facet = qh[].facet_list
+    while facet and facet[].next:
         var current = facet
-        facet = ptr(facet, FACET_next)
-        if flag(current, FACET_visible_BIT) and u32(qh, QH_NEWfacets):
+        facet = facet[].next
+        if current[].has(Facet.VISIBLE) and qh[].NEWfacets:
             continue
-        var sizvertices = set_size(qh, ptr(current, FACET_vertices))
-        var sizneighbors = set_size(qh, ptr(current, FACET_neighbors))
-        var sizridges = set_size(qh, ptr(current, FACET_ridges))
+        var sizvertices = set_size(qh, current[].vertices)
+        var sizneighbors = set_size(qh, current[].neighbors)
+        var sizridges = set_size(qh, current[].ridges)
         zinc_(qh, Znumfacets)
         zadd_(qh, Znumvertices, sizvertices)
         zmax_(qh, Zmaxvertices, sizvertices)
         zadd_(qh, Znumneighbors, sizneighbors)
         zmax_(qh, Zmaxneighbors, sizneighbors)
-        var nummerge = Int32(bits(current, FACET_nummerge_BIT, FACET_nummerge_WIDTH))
+        var nummerge = Int32(current[].nummerge())
         zadd_(qh, Znummergetot, nummerge)
         zmax_(qh, Znummergemax, nummerge)
-        if not flag(current, FACET_simplicial_BIT):
+        if not current[].has(Facet.SIMPLICIAL):
             if sizvertices == hull_dim:
                 zinc_(qh, Znowsimplicial)
             else:
@@ -491,68 +468,57 @@ def collectstatistics(qh: UInt64) raises QhullFailure:
         if sizridges:
             zadd_(qh, Znumridges, sizridges)
             zmax_(qh, Zmaxridges, sizridges)
-        zadd_(qh, Zmemfacets, Int32(FACET_SIZE) + i32(qh, QH_normal_size) + 2 * Int32(SET_SIZE)
+        zadd_(qh, Zmemfacets, Int32(FACET_SIZE) + qh[].normal_size + 2 * Int32(SET_SIZE)
               + SETelemsize * (sizneighbors + sizvertices))
-        if ptr(current, FACET_ridges):
+        if current[].ridges:
             # sizridges * (...) / 2: both factors are non-negative, so // is C's division
             zadd_(qh, Zmemridges, Int32(SET_SIZE) + SETelemsize * sizridges + sizridges
                   * (Int32(RIDGE_SIZE) + Int32(SET_SIZE) + SETelemsize * (hull_dim - 1)) // 2)
-        if ptr(current, FACET_outsideset):
-            zadd_(qh, Zmempoints, Int32(SET_SIZE) + SETelemsize * set_size(qh, ptr(current, FACET_outsideset)))
-        if ptr(current, FACET_coplanarset):
-            zadd_(qh, Zmempoints, Int32(SET_SIZE) + SETelemsize * set_size(qh, ptr(current, FACET_coplanarset)))
-        if flag(current, FACET_seen_BIT):  # Delaunay upper envelope
+        if current[].outsideset:
+            zadd_(qh, Zmempoints, Int32(SET_SIZE) + SETelemsize * set_size(qh, current[].outsideset))
+        if current[].coplanarset:
+            zadd_(qh, Zmempoints, Int32(SET_SIZE) + SETelemsize * set_size(qh, current[].coplanarset))
+        if current[].has(Facet.SEEN):  # Delaunay upper envelope
             continue
-        set_flag(current, FACET_seen_BIT, True)
-        var normal = ptr(current, FACET_normal)
-        var neighbors = ptr(current, FACET_neighbors)
-        if neighbors:  # FOREACHneighbor_(facet)
-            var neighborp = elem_addr(neighbors, 0)
-            var neighbor = load[UInt64](neighborp)
-            while neighbor:
-                neighborp += 8
-                if not (neighbor == qh_DUPLICATEridge or neighbor == qh_MERGEridge
-                        or flag(neighbor, FACET_seen_BIT) or not normal or not ptr(neighbor, FACET_normal)):
-                    var dotproduct = getangle(qh, normal, ptr(neighbor, FACET_normal))
-                    zinc_(qh, Zangle)
-                    wadd_(qh, Wangle, dotproduct)
-                    wmax_(qh, Wanglemax, dotproduct)
-                    wmin_(qh, Wanglemin, dotproduct)
-                neighbor = load[UInt64](neighborp)
+        current[].put(Facet.SEEN, True)
+        var normal = current[].normal
+        var neighbors = current[].neighbors
+        for neighbor in neighbors:
+            if not (neighbor == DUPLICATE_RIDGE or neighbor == MERGE_RIDGE
+                    or neighbor[].has(Facet.SEEN) or not normal or not neighbor[].normal):
+                var dotproduct = getangle(qh, normal, neighbor[].normal)
+                zinc_(qh, Zangle)
+                wadd_(qh, Wangle, dotproduct)
+                wmax_(qh, Wanglemax, dotproduct)
+                wmin_(qh, Wanglemin, dotproduct)
         if normal:
-            var vertices = ptr(current, FACET_vertices)
-            if vertices:  # FOREACHvertex_(facet->vertices)
-                var vertexp = elem_addr(vertices, 0)
-                var vertex = load[UInt64](vertexp)
-                while vertex:
-                    vertexp += 8
-                    zinc_(qh, Zdiststat)
-                    dist = distplane_value(qh, ptr(vertex, VERTEX_point), current)
-                    wmax_(qh, Wvertexmax, dist)
-                    wmin_(qh, Wvertexmin, dist)
-                    vertex = load[UInt64](vertexp)
+            for vertex in current[].vertices:
+                zinc_(qh, Zdiststat)
+                dist = distplane_value(qh, vertex[].point, current)
+                wmax_(qh, Wvertexmax, dist)
+                wmin_(qh, Wvertexmin, dist)
     # FORALLvertices: vertex && vertex->next
-    var vertex = ptr(qh, QH_vertex_list)
-    while vertex and ptr(vertex, VERTEX_next):
+    var vertex = qh[].vertex_list
+    while vertex and vertex[].next:
         var current = vertex
-        vertex = ptr(vertex, VERTEX_next)
-        if flag(current, VERTEX_deleted_BIT):
+        vertex = vertex[].next
+        if current[].has(Vertex.DELETED):
             continue
         zadd_(qh, Zmemvertices, Int32(VERTEX_SIZE))
-        var neighbors = ptr(current, VERTEX_neighbors)
+        var neighbors = current[].neighbors
         if neighbors:
             var sizneighbors = set_size(qh, neighbors)
             zadd_(qh, Znumvneighbors, sizneighbors)
             zmax_(qh, Zmaxvneighbors, sizneighbors)
             zadd_(qh, Zmemvertices, Int32(VERTEX_SIZE) + SETelemsize * sizneighbors)
-    set_u32(qh, QH_RANDOMdist, u32(qh, QH_old_randomdist))
+    qh[].RANDOMdist = qh[].old_randomdist
 
 
-def initstatistics(qh: UInt64):
+def initstatistics(qh: Ref[QhT]):
     """qh_initstatistics: defines the statistics and sets them to the initial value of their type. Only
     qhmem.ferr is defined on the first call: no qh_errexit, qh_fprintf or qh.ferr."""
     allstatistics(qh)
-    set_i32(qh, STAT + QHSTAT_next, 0)
+    qh[].qhstat.next = 0
     allstat_a(qh)
     allstat_b(qh)
     allstat_c(qh)
@@ -564,49 +530,48 @@ def initstatistics(qh: UInt64):
     allstat_h(qh)
     allstat_i(qh)
     comptime ID_LENGTH = ZEND + 10  # sizeof(qh->qhstat.id): unsigned char id[ZEND+10]
-    if Int(i32(qh, STAT + QHSTAT_next)) > ID_LENGTH:
-        fprintf_stderr(6184, cptr(stderr_file()), cformat("qhull internal error (qh_initstatistics): increase size of qhstat.id[].  qhstat.next %d should be <= sizeof(qh->qhstat.id) %d\n"), Int32(i32(qh, STAT + QHSTAT_next)), Int32(ID_LENGTH))
+    if Int(qh[].qhstat.next) > ID_LENGTH:
+        fprintf_stderr(6184, stderr_file().address, cformat("qhull internal error (qh_initstatistics): increase size of qhstat.id[].  qhstat.next %d should be <= sizeof(qh->qhstat.id) %d\n"), Int32(qh[].qhstat.next), Int32(ID_LENGTH))
         qh_exit(qh_ERRqhull)  # can not use qh_errexit()
-    set_i32(qh, STAT + QHSTAT_init + 8 * Int(zinc), 0)
-    set_i32(qh, STAT + QHSTAT_init + 8 * Int(zadd), 0)
-    set_i32(qh, STAT + QHSTAT_init + 8 * Int(zmin), INT_MAX)
-    set_i32(qh, STAT + QHSTAT_init + 8 * Int(zmax), INT_MIN)
-    set_f64(qh, STAT + QHSTAT_init + 8 * Int(wadd), 0)
-    set_f64(qh, STAT + QHSTAT_init + 8 * Int(wmin), REALmax)
-    set_f64(qh, STAT + QHSTAT_init + 8 * Int(wmax), -REALmax)
+    initial(qh, zinc).count() = 0
+    initial(qh, zadd).count() = 0
+    initial(qh, zmin).count() = INT_MAX
+    initial(qh, zmax).count() = INT_MIN
+    initial(qh, wadd).real() = 0
+    initial(qh, wmin).real() = REALmax
+    initial(qh, wmax).real() = -REALmax
     for i in range(ZEND):
         var stype = stat_type(qh, i)
         if stype > ZTYPEreal:
-            set_wval(qh, i, init_r(qh, stype))
+            wval_(qh, i) = initial(qh, stype).real()
         elif stype != zdoc:
-            set_zval(qh, i, init_i(qh, stype))
+            zval_(qh, i) = initial(qh, stype).count()
 
 
-def nostatistic(qh: UInt64, i: Int) -> Bool:
+def nostatistic(qh: Ref[QhT], i: Int) -> Bool:
     """qh_nostatistic: True if statistic i still has its initial value."""
     var stype = stat_type(qh, i)
-    if (stype > ZTYPEreal and wval_(qh, i) == init_r(qh, stype)) or (
-            stype < ZTYPEreal and zval_(qh, i) == init_i(qh, stype)):
+    if (stype > ZTYPEreal and wval_(qh, i) == initial(qh, stype).real()) or (
+            stype < ZTYPEreal and zval_(qh, i) == initial(qh, stype).count()):
         return True
     return False
 
 
-def newstats(qh: UInt64, idx: Int, nextindex_out: IntOut) -> Bool:
+def newstats(qh: Ref[QhT], idx: Int, mut nextindex: Int32) -> Bool:
     """qh_newstats: True if the zdoc group at idx has a statistic to print; *nextindex the next zdoc."""
-    var nextindex = out_addr(nextindex_out)
     var isnew = False
     var start = idx + 1 if stat_type(qh, stat_id(qh, idx)) == zdoc else idx
-    var next = Int(i32(qh, STAT + QHSTAT_next))
+    var next = Int(qh[].qhstat.next)
     var i = start
     while i < next and stat_type(qh, stat_id(qh, i)) != zdoc:
         if not nostatistic(qh, stat_id(qh, i)) and not stat_printed(qh, stat_id(qh, i)):
             isnew = True
         i += 1
-    store[Int32](nextindex, Int32(i))
+    nextindex = Int32(i)
     return isnew
 
 
-def printallstatistics(qh: UInt64, fp: UInt64, string: UInt64) raises QhullFailure:
+def printallstatistics(qh: Ref[QhT], fp: Ref[NoneType], string: Ref[UInt8]) raises QhullFailure:
     """qh_printallstatistics: all statistics with header string."""
     allstatistics(qh)
     collectstatistics(qh)
@@ -614,85 +579,83 @@ def printallstatistics(qh: UInt64, fp: UInt64, string: UInt64) raises QhullFailu
     mem_statistics(qh, fp)
 
 
-def printstatistics(qh: UInt64, fp: UInt64, string: UInt64) raises QhullFailure:
+def printstatistics(qh: Ref[QhT], fp: Ref[NoneType], string: Ref[UInt8]) raises QhullFailure:
     """qh_printstatistics: the statistics not yet printed, with header string."""
-    var ave = Array[Float64, 1](fill=0)  # ignored
-    if i32(qh, QH_num_points) != i32(qh, QH_num_vertices) or zval_(qh, Zpbalance) == 0:
-        set_wval(qh, Wpbalance, 0.0)
-        set_wval(qh, Wpbalance2, 0.0)
+    var ave = Float64(0)  # ignored
+    if qh[].num_points != qh[].num_vertices or zval_(qh, Zpbalance) == 0:
+        wval_(qh, Wpbalance) = 0.0
+        wval_(qh, Wpbalance2) = 0.0
     else:
-        set_wval(qh, Wpbalance2, stddev(qh, zval_(qh, Zpbalance), wval_(qh, Wpbalance), wval_(qh, Wpbalance2),
-                                        out_ptr(ave)))
+        wval_(qh, Wpbalance2) = stddev(qh, zval_(qh, Zpbalance), wval_(qh, Wpbalance), wval_(qh, Wpbalance2),
+                                        ave)
     if zval_(qh, Zprocessed) == 0:
-        set_wval(qh, Wnewbalance2, 0.0)
+        wval_(qh, Wnewbalance2) = 0.0
     else:
-        set_wval(qh, Wnewbalance2, stddev(qh, zval_(qh, Zprocessed), wval_(qh, Wnewbalance),
-                                          wval_(qh, Wnewbalance2), out_ptr(ave)))
-    fprintf(qh, 9350, cptr(fp), cformat("\n%s\nqhull invoked by: %s | %s\n  %s with options:\n%s\n"), cptr(string), cptr(addr(qh, QH_rbox_command)), cptr(addr(qh, QH_qhull_command)), cformat(VERSION), cptr(addr(qh, QH_qhull_options)))
-    fprintf(qh, 9351, cptr(fp), cformat("\nprecision constants:\n %6.2g max. abs. coordinate in the (transformed) input ('Qbd:n')\n %6.2g max. roundoff error for distance computation ('En')\n %6.2g max. roundoff error for angle computations\n %6.2g min. distance for outside points ('Wn')\n %6.2g min. distance for visible facets ('Vn')\n %6.2g max. distance for coplanar facets ('Un')\n %6.2g max. facet width for recomputing centrum and area\n"), Float64(f64(qh, QH_MAXabs_coord)), Float64(f64(qh, QH_DISTround)), Float64(f64(qh, QH_ANGLEround)), Float64(f64(qh, QH_MINoutside)), Float64(f64(qh, QH_MINvisible)), Float64(f64(qh, QH_MAXcoplanar)), Float64(f64(qh, QH_WIDEfacet)))
-    if u32(qh, QH_KEEPnearinside):
-        fprintf(qh, 9352, cptr(fp), cformat(" %6.2g max. distance for near-inside points\n"), Float64(f64(qh, QH_NEARinside)))
-    if f64(qh, QH_premerge_cos) < REALmax / 2:
-        fprintf(qh, 9353, cptr(fp), cformat(" %6.2g max. cosine for pre-merge angle\n"), Float64(f64(qh, QH_premerge_cos)))
-    if u32(qh, QH_PREmerge):
-        fprintf(qh, 9354, cptr(fp), cformat(" %6.2g radius of pre-merge centrum\n"), Float64(f64(qh, QH_premerge_centrum)))
-    if f64(qh, QH_postmerge_cos) < REALmax / 2:
-        fprintf(qh, 9355, cptr(fp), cformat(" %6.2g max. cosine for post-merge angle\n"), Float64(f64(qh, QH_postmerge_cos)))
-    if u32(qh, QH_POSTmerge):
-        fprintf(qh, 9356, cptr(fp), cformat(" %6.2g radius of post-merge centrum\n"), Float64(f64(qh, QH_postmerge_centrum)))
-    fprintf(qh, 9357, cptr(fp), cformat(" %6.2g max. distance for merging two simplicial facets\n %6.2g max. roundoff error for arithmetic operations\n %6.2g min. denominator for division\n  zero diagonal for Gauss: "), Float64(f64(qh, QH_ONEmerge)), Float64(REALepsilon), Float64(f64(qh, QH_MINdenom)))
-    var nearzero = ptr(qh, QH_NEARzero)
-    for k in range(Int(i32(qh, QH_hull_dim))):
-        fprintf(qh, 9358, cptr(fp), cformat("%6.2e "), Float64(load[Float64](nearzero + UInt64(8 * k))))
-    fprintf(qh, 9359, cptr(fp), cformat("\n\n"))
-    var i = Array[Int32, 1](fill=0)
-    while Int(i[0]) < Int(i32(qh, STAT + QHSTAT_next)):
-        printstats(qh, fp, Int(i[0]), out_ptr(i))
+        wval_(qh, Wnewbalance2) = stddev(qh, zval_(qh, Zprocessed), wval_(qh, Wnewbalance),
+                                          wval_(qh, Wnewbalance2), ave)
+    fprintf(qh, 9350, fp.address, cformat("\n%s\nqhull invoked by: %s | %s\n  %s with options:\n%s\n"), string.address, Ref(to=qh[].rbox_command[0]).address, Ref(to=qh[].qhull_command[0]).address, cformat(VERSION), Ref(to=qh[].qhull_options[0]).address)
+    fprintf(qh, 9351, fp.address, cformat("\nprecision constants:\n %6.2g max. abs. coordinate in the (transformed) input ('Qbd:n')\n %6.2g max. roundoff error for distance computation ('En')\n %6.2g max. roundoff error for angle computations\n %6.2g min. distance for outside points ('Wn')\n %6.2g min. distance for visible facets ('Vn')\n %6.2g max. distance for coplanar facets ('Un')\n %6.2g max. facet width for recomputing centrum and area\n"), Float64(qh[].MAXabs_coord), Float64(qh[].DISTround), Float64(qh[].ANGLEround), Float64(qh[].MINoutside), Float64(qh[].MINvisible), Float64(qh[].MAXcoplanar), Float64(qh[].WIDEfacet))
+    if qh[].KEEPnearinside:
+        fprintf(qh, 9352, fp.address, cformat(" %6.2g max. distance for near-inside points\n"), Float64(qh[].NEARinside))
+    if qh[].premerge_cos < REALmax / 2:
+        fprintf(qh, 9353, fp.address, cformat(" %6.2g max. cosine for pre-merge angle\n"), Float64(qh[].premerge_cos))
+    if qh[].PREmerge:
+        fprintf(qh, 9354, fp.address, cformat(" %6.2g radius of pre-merge centrum\n"), Float64(qh[].premerge_centrum))
+    if qh[].postmerge_cos < REALmax / 2:
+        fprintf(qh, 9355, fp.address, cformat(" %6.2g max. cosine for post-merge angle\n"), Float64(qh[].postmerge_cos))
+    if qh[].POSTmerge:
+        fprintf(qh, 9356, fp.address, cformat(" %6.2g radius of post-merge centrum\n"), Float64(qh[].postmerge_centrum))
+    fprintf(qh, 9357, fp.address, cformat(" %6.2g max. distance for merging two simplicial facets\n %6.2g max. roundoff error for arithmetic operations\n %6.2g min. denominator for division\n  zero diagonal for Gauss: "), Float64(qh[].ONEmerge), Float64(REALepsilon), Float64(qh[].MINdenom))
+    var nearzero = qh[].NEARzero
+    for k in range(Int(qh[].hull_dim)):
+        fprintf(qh, 9358, fp.address, cformat("%6.2e "), Float64(nearzero[k]))
+    fprintf(qh, 9359, fp.address, cformat("\n\n"))
+    var i = Int32(0)
+    while Int(i) < Int(qh[].qhstat.next):
+        printstats(qh, fp, Int(i), maybe(i))
 
 
-def printstatlevel(qh: UInt64, fp: UInt64, id: Int) raises QhullFailure:
+def printstatlevel(qh: Ref[QhT], fp: Ref[NoneType], id: Int) raises QhullFailure:
     """qh_printstatlevel: one statistic; nothing if id >= ZEND, already printed or at its initial value."""
     if id >= ZEND or stat_printed(qh, id):
         return
     var stype = stat_type(qh, id)
     if stype == zdoc:
-        fprintf(qh, 9360, cptr(fp), cformat("%s\n"), cptr(stat_doc(qh, id)))
+        fprintf(qh, 9360, fp.address, cformat("%s\n"), qh[].qhstat.doc[id].address)
         return
-    if nostatistic(qh, id) or not stat_doc(qh, id):
+    if nostatistic(qh, id) or not qh[].qhstat.doc[id]:
         return
-    store[UInt8](qh + UInt64(STAT + QHSTAT_printed + id), 1)
+    qh[].qhstat.printed[id] = 1
     var count = stat_count(qh, id)
     if count != -1 and count_i(qh, id) == 0:
-        fprintf(qh, 9361, cptr(fp), cformat(" *0 cnt*"))
+        fprintf(qh, 9361, fp.address, cformat(" *0 cnt*"))
     elif stype >= ZTYPEreal and count == -1:
-        fprintf(qh, 9362, cptr(fp), cformat("%7.2g"), Float64(wval_(qh, id)))
+        fprintf(qh, 9362, fp.address, cformat("%7.2g"), Float64(wval_(qh, id)))
     elif stype >= ZTYPEreal and count != -1:
-        fprintf(qh, 9363, cptr(fp), cformat("%7.2g"), Float64(wval_(qh, id) / Float64(count_i(qh, id))))
+        fprintf(qh, 9363, fp.address, cformat("%7.2g"), Float64(wval_(qh, id) / Float64(count_i(qh, id))))
     elif stype < ZTYPEreal and count == -1:
-        fprintf(qh, 9364, cptr(fp), cformat("%7d"), Int32(zval_(qh, id)))
+        fprintf(qh, 9364, fp.address, cformat("%7d"), Int32(zval_(qh, id)))
     elif stype < ZTYPEreal and count != -1:
-        fprintf(qh, 9365, cptr(fp), cformat("%7.3g"), Float64(Float64(zval_(qh, id)) / Float64(count_i(qh, id))))
-    fprintf(qh, 9366, cptr(fp), cformat(" %s\n"), cptr(stat_doc(qh, id)))
+        fprintf(qh, 9365, fp.address, cformat("%7.3g"), Float64(Float64(zval_(qh, id)) / Float64(count_i(qh, id))))
+    fprintf(qh, 9366, fp.address, cformat(" %s\n"), qh[].qhstat.doc[id].address)
 
 
-def printstats(qh: UInt64, fp: UInt64, idx: Int, nextindex_out: MaybeInt) raises QhullFailure:
+def printstats(qh: Ref[QhT], fp: Ref[NoneType], idx: Int, nextindex: Maybe[Int32]) raises QhullFailure:
     """qh_printstats: the statistics of the zdoc group at idx; *nextindex (if not NULL) the next zdoc."""
-    var nextindex = out_addr(nextindex_out)
-    var nexti = Array[Int32, 1](fill=0)
-    if newstats(qh, idx, out_ptr(nexti)):
-        fprintf(qh, 9367, cptr(fp), cformat("\n"))
-        for j in range(idx, Int(nexti[0])):
+    var nexti = Int32(0)
+    if newstats(qh, idx, nexti):
+        fprintf(qh, 9367, fp.address, cformat("\n"))
+        for j in range(idx, Int(nexti)):
             printstatlevel(qh, fp, stat_id(qh, j))
     if nextindex:
-        store[Int32](nextindex, nexti[0])
+        nextindex.value()[] = nexti
 
 
-def stddev(qh: UInt64, num: Int32, tot: Float64, tot2: Float64, ave_out: RealOut) raises QhullFailure -> Float64:
+def stddev(qh: Ref[QhT], num: Int32, tot: Float64, tot2: Float64, mut ave: Float64) raises QhullFailure -> Float64:
     """qh_stddev: the r.m.s. deviation (tot2 the sum of squares) and in *ave the average."""
-    var ave = out_addr(ave_out)
     if num <= 0:
-        fprintf(qh, 7101, cptr(ptr(qh, QH_ferr)), cformat("qhull warning (qh_stddev): expecting num > 0.  Got num %d, tot %4.4g, tot2 %4.4g.  Returning 0.0\n"), Int32(num), Float64(tot), Float64(tot2))
+        fprintf(qh, 7101, qh[].ferr.address, cformat("qhull warning (qh_stddev): expecting num > 0.  Got num %d, tot %4.4g, tot2 %4.4g.  Returning 0.0\n"), Int32(num), Float64(tot), Float64(tot2))
         return 0.0
     var average = tot / Float64(num)
-    store[Float64](ave, average)
+    ave = average
     return sqrt(abs(tot2 / Float64(num) - average * average))

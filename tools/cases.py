@@ -77,6 +77,9 @@ def native_cases():
         for args in (["Qt", "i"], ["Qt", "Fv"], ["Qt", "FN"], ["Qt", "FA", "FS"],
                      ["Q9", "TA4", "i"], ["Qx", "Qt", "i"]):
             strict.append(("qhull", args, data, 0, True))
+    # Qhull's own checks after every point (Tc): a visible facet keeps the size of its emptied sets.
+    for dim in (2, 3, 4, 5):
+        strict.append(("qconvex", ["Qt", "Tc", "i"], points(dim, 25, 1), 0, True))
     return strict
 
 

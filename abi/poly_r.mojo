@@ -4,15 +4,19 @@
 """Qhull poly_r.c: the C symbols, bodies in qhull/qhull_poly.mojo."""
 from qhull_errors import jump_failure
 from qhull_geom import checkflipped, point_id
-from qhull_poly import (appendfacet, appendvertex, attachnewfacets, delfacet, deletevisible,
-                        facetintersect, gethash, getreplacement, makenewfacet, makenewplanes, makenew_nonsimplicial,
-                        makenew_simplicial, matchneighbor, matchnewfacets, matchvertices, newfacet, newridge,
-                        removefacet, removevertex, update_vertexneighbors, update_vertexneighbors_cone)
-from qhull import out_at, maybe_at
+from qhull_poly import (
+    appendfacet, appendvertex, attachnewfacets, delfacet, deletevisible, facetintersect, gethash,
+    getreplacement, makenewfacet, makenewplanes, makenew_nonsimplicial, makenew_simplicial, matchneighbor,
+    matchnewfacets, matchvertices, newfacet, newridge, removefacet, removevertex, update_vertexneighbors,
+    update_vertexneighbors_cone,
+)
+from qhull import maybe_at
+from refs import CBool, Ref, Set
+from structs import Facet, QhT, Ridge, Vertex
 
 
 @export("qh_appendfacet")
-def qh_appendfacet(qh: UInt64, facet: UInt64) abi("C"):
+def qh_appendfacet(qh: Ref[QhT], facet: Ref[Facet]) abi("C"):
     try:
         appendfacet(qh, facet)
     except failure:
@@ -20,7 +24,7 @@ def qh_appendfacet(qh: UInt64, facet: UInt64) abi("C"):
 
 
 @export("qh_appendvertex")
-def qh_appendvertex(qh: UInt64, vertex: UInt64) abi("C"):
+def qh_appendvertex(qh: Ref[QhT], vertex: Ref[Vertex]) abi("C"):
     try:
         appendvertex(qh, vertex)
     except failure:
@@ -28,7 +32,7 @@ def qh_appendvertex(qh: UInt64, vertex: UInt64) abi("C"):
 
 
 @export("qh_attachnewfacets")
-def qh_attachnewfacets(qh: UInt64) abi("C"):
+def qh_attachnewfacets(qh: Ref[QhT]) abi("C"):
     try:
         attachnewfacets(qh)
     except failure:
@@ -36,16 +40,16 @@ def qh_attachnewfacets(qh: UInt64) abi("C"):
 
 
 @export("qh_checkflipped")
-def qh_checkflipped(qh: UInt64, facet: UInt64, distp: UInt64, allerror: UInt32) abi("C") -> UInt32:
+def qh_checkflipped(qh: Ref[QhT], facet: Ref[Facet], distp: Ref[Float64], allerror: UInt32) abi("C") -> UInt32:
     try:
-        return checkflipped(qh, facet, maybe_at[Float64](distp), allerror)
+        return UInt32(checkflipped(qh, facet, maybe_at(distp), allerror != 0))
     except failure:
         jump_failure(failure)
     return 0
 
 
 @export("qh_delfacet")
-def qh_delfacet(qh: UInt64, facet: UInt64) abi("C"):
+def qh_delfacet(qh: Ref[QhT], facet: Ref[Facet]) abi("C"):
     try:
         delfacet(qh, facet)
     except failure:
@@ -53,7 +57,7 @@ def qh_delfacet(qh: UInt64, facet: UInt64) abi("C"):
 
 
 @export("qh_deletevisible")
-def qh_deletevisible(qh: UInt64) abi("C"):
+def qh_deletevisible(qh: Ref[QhT]) abi("C"):
     try:
         deletevisible(qh)
     except failure:
@@ -61,18 +65,20 @@ def qh_deletevisible(qh: UInt64) abi("C"):
 
 
 @export("qh_facetintersect")
-def qh_facetintersect(qh: UInt64, facet_a: UInt64, facet_b: UInt64, skip_a: UInt64, skip_b: UInt64,
-                      prepend: Int32) abi("C") -> UInt64:
+def qh_facetintersect(
+    qh: Ref[QhT], facet_a: Ref[Facet], facet_b: Ref[Facet], skip_a: Ref[Int32], skip_b: Ref[Int32], prepend: Int32
+) abi("C") -> Set[Vertex]:
     try:
-        return facetintersect(qh, facet_a, facet_b, out_at[Int32](skip_a), out_at[Int32](skip_b), prepend)
+        return facetintersect(qh, facet_a, facet_b, skip_a[], skip_b[], prepend)
     except failure:
         jump_failure(failure)
-    return 0
+    return None
 
 
 @export("qh_gethash")
-def qh_gethash(qh: UInt64, hashsize: Int32, set: UInt64, size: Int32, firstindex: Int32,
-               skipelem: UInt64) abi("C") -> Int32:
+def qh_gethash(
+    qh: Ref[QhT], hashsize: Int32, set: Set[NoneType], size: Int32, firstindex: Int32, skipelem: Ref[NoneType]
+) abi("C") -> Int32:
     try:
         return gethash(qh, hashsize, set, size, firstindex, skipelem)
     except failure:
@@ -81,25 +87,27 @@ def qh_gethash(qh: UInt64, hashsize: Int32, set: UInt64, size: Int32, firstindex
 
 
 @export("qh_getreplacement")
-def qh_getreplacement(qh: UInt64, visible: UInt64) abi("C") -> UInt64:
+def qh_getreplacement(qh: Ref[QhT], visible: Ref[Facet]) abi("C") -> Ref[Facet]:
     try:
         return getreplacement(qh, visible)
     except failure:
         jump_failure(failure)
-    return 0
+    return None
 
 
 @export("qh_makenewfacet")
-def qh_makenewfacet(qh: UInt64, vertices: UInt64, toporient: UInt32, horizon: UInt64) abi("C") -> UInt64:
+def qh_makenewfacet(
+    qh: Ref[QhT], vertices: Set[Vertex], toporient: UInt32, horizon: Ref[Facet]
+) abi("C") -> Ref[Facet]:
     try:
-        return makenewfacet(qh, vertices, toporient, horizon)
+        return makenewfacet(qh, vertices, toporient != 0, horizon)
     except failure:
         jump_failure(failure)
-    return 0
+    return None
 
 
 @export("qh_makenewplanes")
-def qh_makenewplanes(qh: UInt64) abi("C"):
+def qh_makenewplanes(qh: Ref[QhT]) abi("C"):
     try:
         makenewplanes(qh)
     except failure:
@@ -107,33 +115,39 @@ def qh_makenewplanes(qh: UInt64) abi("C"):
 
 
 @export("qh_makenew_nonsimplicial")
-def qh_makenew_nonsimplicial(qh: UInt64, visible: UInt64, apex: UInt64, numnew: UInt64) abi("C") -> UInt64:
+def qh_makenew_nonsimplicial(
+    qh: Ref[QhT], visible: Ref[Facet], apex: Ref[Vertex], numnew: Ref[Int32]
+) abi("C") -> Ref[Facet]:
     try:
-        return makenew_nonsimplicial(qh, visible, apex, out_at[Int32](numnew))
+        return makenew_nonsimplicial(qh, visible, apex, numnew[])
     except failure:
         jump_failure(failure)
-    return 0
+    return None
 
 
 @export("qh_makenew_simplicial")
-def qh_makenew_simplicial(qh: UInt64, visible: UInt64, apex: UInt64, numnew: UInt64) abi("C") -> UInt64:
+def qh_makenew_simplicial(
+    qh: Ref[QhT], visible: Ref[Facet], apex: Ref[Vertex], numnew: Ref[Int32]
+) abi("C") -> Ref[Facet]:
     try:
-        return makenew_simplicial(qh, visible, apex, out_at[Int32](numnew))
+        return makenew_simplicial(qh, visible, apex, numnew[])
     except failure:
         jump_failure(failure)
-    return 0
+    return None
 
 
 @export("qh_matchneighbor")
-def qh_matchneighbor(qh: UInt64, newfacet: UInt64, newskip: Int32, hashsize: Int32, hashcount: UInt64) abi("C"):
+def qh_matchneighbor(
+    qh: Ref[QhT], newfacet: Ref[Facet], newskip: Int32, hashsize: Int32, hashcount: Ref[Int32]
+) abi("C"):
     try:
-        matchneighbor(qh, newfacet, newskip, hashsize, out_at[Int32](hashcount))
+        matchneighbor(qh, newfacet, newskip, hashsize, hashcount[])
     except failure:
         jump_failure(failure)
 
 
 @export("qh_matchnewfacets")
-def qh_matchnewfacets(qh: UInt64) abi("C") -> Float64:
+def qh_matchnewfacets(qh: Ref[QhT]) abi("C") -> Float64:
     try:
         return matchnewfacets(qh)
     except failure:
@@ -142,41 +156,42 @@ def qh_matchnewfacets(qh: UInt64) abi("C") -> Float64:
 
 
 @export("qh_matchvertices")
-def qh_matchvertices(qh: UInt64, firstindex: Int32, vertices_a: UInt64, skip_a: Int32, vertices_b: UInt64,
-                     skip_b: UInt64, same: UInt64) abi("C") -> UInt32:
+def qh_matchvertices(
+    qh: Ref[QhT], firstindex: Int32, vertices_a: Set[Vertex], skip_a: Int32, vertices_b: Set[Vertex],
+    skip_b: Ref[Int32], same: Ref[CBool]
+) abi("C") -> UInt32:
     try:
-        return matchvertices(qh, firstindex, vertices_a, skip_a, vertices_b, out_at[Int32](skip_b),
-                             out_at[UInt32](same))
+        return UInt32(matchvertices(qh, firstindex, vertices_a, skip_a, vertices_b, skip_b[], same[]))
     except failure:
         jump_failure(failure)
     return 0
 
 
 @export("qh_newfacet")
-def qh_newfacet(qh: UInt64) abi("C") -> UInt64:
+def qh_newfacet(qh: Ref[QhT]) abi("C") -> Ref[Facet]:
     try:
         return newfacet(qh)
     except failure:
         jump_failure(failure)
-    return 0
+    return None
 
 
 @export("qh_newridge")
-def qh_newridge(qh: UInt64) abi("C") -> UInt64:
+def qh_newridge(qh: Ref[QhT]) abi("C") -> Ref[Ridge]:
     try:
         return newridge(qh)
     except failure:
         jump_failure(failure)
-    return 0
+    return None
 
 
 @export("qh_pointid")
-def qh_pointid(qh: UInt64, point: UInt64) abi("C") -> Int32:
+def qh_pointid(qh: Ref[QhT], point: Ref[Float64]) abi("C") -> Int32:
     return point_id(qh, point)
 
 
 @export("qh_removefacet")
-def qh_removefacet(qh: UInt64, facet: UInt64) abi("C"):
+def qh_removefacet(qh: Ref[QhT], facet: Ref[Facet]) abi("C"):
     try:
         removefacet(qh, facet)
     except failure:
@@ -184,7 +199,7 @@ def qh_removefacet(qh: UInt64, facet: UInt64) abi("C"):
 
 
 @export("qh_removevertex")
-def qh_removevertex(qh: UInt64, vertex: UInt64) abi("C"):
+def qh_removevertex(qh: Ref[QhT], vertex: Ref[Vertex]) abi("C"):
     try:
         removevertex(qh, vertex)
     except failure:
@@ -192,7 +207,7 @@ def qh_removevertex(qh: UInt64, vertex: UInt64) abi("C"):
 
 
 @export("qh_update_vertexneighbors")
-def qh_update_vertexneighbors(qh: UInt64) abi("C"):
+def qh_update_vertexneighbors(qh: Ref[QhT]) abi("C"):
     try:
         update_vertexneighbors(qh)
     except failure:
@@ -200,7 +215,7 @@ def qh_update_vertexneighbors(qh: UInt64) abi("C"):
 
 
 @export("qh_update_vertexneighbors_cone")
-def qh_update_vertexneighbors_cone(qh: UInt64) abi("C"):
+def qh_update_vertexneighbors_cone(qh: Ref[QhT]) abi("C"):
     try:
         update_vertexneighbors_cone(qh)
     except failure:

@@ -3,27 +3,26 @@
 # SPDX-License-Identifier: LicenseRef-Qhull
 """Use the same native libc qsort as the C reference."""
 from qhull_errors import QhullFailure
-from raw import load
-from qhull_geom import first_
 from qhull_set import set_size
+from refs import Ref, Set
 from std.ffi import external_call
-from std.memory import Pointer
+from structs import QhT
 
-comptime SortCompare = def(UInt64, UInt64) thin -> Int32
-
-
-def compare_slots[cmp: SortCompare](a: UInt64, b: UInt64) -> Int32:
-    return cmp(load[UInt64](a), load[UInt64](b))
+comptime SortCompare[T: AnyType] = def(Ref[T], Ref[T]) thin -> Int32
 
 
-def sort_array[cmp: SortCompare](base: UInt64, n: Int):
+def compare_slots[T: AnyType, //, cmp: SortCompare[T]](a: Ref[Ref[T]], b: Ref[Ref[T]]) -> Int32:
+    return cmp(a[], b[])
+
+
+def sort_array[T: AnyType, //, cmp: SortCompare[T]](base: Ref[Ref[T]], n: Int):
     """qsort(base, n, sizeof(void *), cmp) with reference tie order."""
     if n <= 1:
         return
-    var callback: SortCompare = compare_slots[cmp]
-    external_call["qsort", NoneType](Pointer[UInt64, MutUntrackedOrigin](unsafe_from_address=Int(base)), UInt64(n), UInt64(8), callback)
+    var callback: def(Ref[Ref[T]], Ref[Ref[T]]) thin -> Int32 = compare_slots[cmp]
+    external_call["qsort", NoneType](base, UInt64(n), UInt64(8), callback)
 
 
-def sort_set[cmp: SortCompare](qh: UInt64, set: UInt64) raises QhullFailure:
+def sort_set[T: AnyType, //, cmp: SortCompare[T]](qh: Ref[QhT], set: Set[T]) raises QhullFailure:
     """qsort(SETaddr_(set), qh_setsize(set), sizeof(void *), cmp)."""
-    sort_array[cmp](first_(set), Int(set_size(qh, set)))
+    sort_array[cmp](set.slots(), Int(set_size(qh, set)))

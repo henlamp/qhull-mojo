@@ -7,19 +7,19 @@ Native errors unwind to rboxpoints, which owns simplex cleanup.
 """
 from std.collections import Array
 from std.ffi import external_call
-from std.memory import Pointer
 from std.math import sqrt
-from raw import load, store
 from qhull_errors import RboxExit
-from cstdio import cptr, cformat
+from cstdio import cformat
 from cprintf import fprintf_rbox
-from qhull import RealOut, SetOut, cstr, f64, fprintf_stderr, i32, out_addr, out_at, out_ptr, set_f64, set_i32, qh_malloc, qh_free
-from qhull_layout import QH_rbox_isinteger, QH_rbox_out_offset, qh_DEFAULTbox, qh_ERRinput, qh_ERRmem, qh_ERRqhull
+from qhull import cstr, qh_malloc, qh_free
+from qhull_layout import qh_DEFAULTbox, qh_ERRinput, qh_ERRmem
 from qhull_geom import REAL_1, ferr
-from qhull_global import ch, isdigit, isspace, strtod_s, strtod_t, strtol_s
+from qhull_global import isdigit, isspace, strtod_s, strtod_t, strtol_s
 from qhull_io import fout
 from qhull_random import RANDOM_MAX, rand, random_int, srand, strchr, strlen
 from qhull_stat import INT_MAX, INT_MIN
+from refs import Ref
+from structs import QhT
 
 comptime MAXdim = 200
 comptime PI = 3.1415926535897932384
@@ -35,18 +35,18 @@ def is_(c: UInt8, text: StaticString) -> Bool:
     return c == text.unsafe_ptr()[unsafe_offset=0]
 
 
-def errexit_rbox(qh: UInt64, exitcode: Int32) raises RboxExit:
+def errexit_rbox(qh: Ref[QhT], exitcode: Int32) raises RboxExit:
     raise RboxExit(exitcode)
 
 
 @inline(.always)
-def isinteger(qh: UInt64) -> Bool:
-    return i32(qh, QH_rbox_isinteger) != 0
+def isinteger(qh: Ref[QhT]) -> Bool:
+    return qh[].rbox_isinteger != 0
 
 
 @inline(.always)
-def out_offset(qh: UInt64) -> Float64:
-    return f64(qh, QH_rbox_out_offset)
+def out_offset(qh: Ref[QhT]) -> Float64:
+    return qh[].rbox_out_offset
 
 
 @inline(.always)
@@ -54,17 +54,17 @@ def libm[name: StaticString](a: Float64) -> Float64:
     return external_call[name, Float64](a)
 
 
-def append_seed(command: UInt64, seedbuf: UInt64, seed: Int32):
+def append_seed(command: Ref[UInt8], seedbuf: Ref[UInt8], seed: Int32):
     """snprintf(seedbuf, sizeof(seedbuf), " t%d", seed); strncat(command, seedbuf, sizeof(command) - strlen(command) - 1)."""
-    _ = external_call["snprintf", Int32, num_fixed_args=3](cptr(seedbuf), UInt64(SEEDBUF_SIZE), cformat(" t%d"), seed)
+    _ = external_call["snprintf", Int32, num_fixed_args=3](seedbuf.address, UInt64(SEEDBUF_SIZE), cformat(" t%d"), seed)
     _ = external_call["strncat", UInt64](command, seedbuf, UInt64(COMMAND_SIZE - Int(strlen(command)) - 1))
 
 
-def rboxpoints(qh: UInt64, command: UInt64) -> Int32:
-    var simplex: UInt64 = 0
+def rboxpoints(qh: Ref[QhT], command: Ref[UInt8]) -> Int32:
+    var simplex = Ref[Float64]()
     var code: Int32 = 0
     try:
-        rboxpoints2(qh, command, out_at[UInt64](UInt64(Int(Pointer(to=simplex)))))
+        rboxpoints2(qh, command, simplex)
     except failure:
         code = failure.code
     if simplex:
@@ -72,7 +72,7 @@ def rboxpoints(qh: UInt64, command: UInt64) -> Int32:
     return code
 
 
-def rboxpoints2(qh: UInt64, rbox_command: UInt64, simplex: SetOut) raises RboxExit:
+def rboxpoints2(qh: Ref[QhT], rbox_command: Ref[UInt8], mut simplex: Ref[Float64]) raises RboxExit:
     """qh_rboxpoints2: generate the points of rbox_command to qh.fout; *simplex is qh_malloc'd for 'x'/'y'."""
     var i: Int32
     var j: Int32
@@ -116,7 +116,7 @@ def rboxpoints2(qh: UInt64, rbox_command: UInt64, simplex: SetOut) raises RboxEx
     var meshm = 3.0
     var meshn = 4.0
     var meshr = 5.0
-    var simplexp: UInt64
+    var simplexp: Ref[Float64]
     var nthroot: Int32
     var mult = Array[Int32, MAXdim](fill=0)
     var norm: Float64
@@ -136,43 +136,43 @@ def rboxpoints2(qh: UInt64, rbox_command: UInt64, simplex: SetOut) raises RboxEx
     var randmax = RANDOM_MAX
     var commandbuf = Array[UInt8, COMMAND_SIZE](fill=0)
     var seedbuf = Array[UInt8, SEEDBUF_SIZE](fill=0)
-    var command = UInt64(Int(commandbuf.unsafe_ptr()))
+    var command = Ref(to=commandbuf[0])
     var s = command
-    var t: UInt64
-    var first_point: UInt64 = 0
-    var timedata = Array[Int64, 1](fill=0)
+    var t: Ref[UInt8]
+    var first_point: Ref[UInt8] = None
+    var timedata = Int64(0)
 
-    store[UInt8](command, 0)
+    command[] = 0
     _ = external_call["strncat", UInt64](command, rbox_command,
                                          UInt64(COMMAND_SIZE - SEEDBUF_SIZE - Int(strlen(command)) - 1))
-    while ch(s) and not isspace(ch(s)):
+    while s[] and not isspace(s[]):
         s += 1
-    while ch(s):
-        while ch(s) and isspace(ch(s)):
+    while s[]:
+        while s[] and isspace(s[]):
             s += 1
-        if is_(ch(s), "-"):
+        if is_(s[], "-"):
             s += 1
-        if not ch(s):
+        if not s[]:
             break
-        if isdigit(ch(s)):
+        if isdigit(s[]):
             numpoints = strtol_s(s)
             continue
-        var flagc = ch(s)
+        var flagc = s[]
         s += 1
         if is_(flagc, "c"):
             addcube = 1
             t = s
-            while isspace(ch(t)):
+            while isspace(t[]):
                 t += 1
-            if is_(ch(t), "G"):
+            if is_(t[], "G"):
                 t += 1
                 cube = strtod_t(t, s)
         elif is_(flagc, "d"):
             adddiamond = 1
             t = s
-            while isspace(ch(t)):
+            while isspace(t[]):
                 t += 1
-            if is_(ch(t), "G"):
+            if is_(t[], "G"):
                 t += 1
                 diamond = strtod_t(t, s)
         elif is_(flagc, "h"):
@@ -187,7 +187,7 @@ def rboxpoints2(qh: UInt64, rbox_command: UInt64, simplex: SetOut) raises RboxEx
             issphere = 1
         elif is_(flagc, "t"):
             istime = 1
-            if isdigit(ch(s)):
+            if isdigit(s[]):
                 seed = strtol_s(s)
                 israndom = 0
             else:
@@ -197,86 +197,86 @@ def rboxpoints2(qh: UInt64, rbox_command: UInt64, simplex: SetOut) raises RboxEx
         elif is_(flagc, "y"):
             issimplex2 = 1
         elif is_(flagc, "z"):
-            set_i32(qh, QH_rbox_isinteger, 1)
+            qh[].rbox_isinteger = 1
         elif is_(flagc, "B"):
             box = strtod_s(s)
             isbox = 1
         elif is_(flagc, "C"):
-            if ch(s):
+            if s[]:
                 coincidentpoints = strtol_s(s)
-            if is_(ch(s), ","):
+            if is_(s[], ","):
                 s += 1
                 coincidentradius = strtod_s(s)
-            if is_(ch(s), ","):
+            if is_(s[], ","):
                 s += 1
                 coincidenttotal = strtol_s(s)
-            if ch(s) and not isspace(ch(s)):
-                fprintf_rbox(qh, 7080, cptr(ferr(qh)), cformat("rbox error: arguments for 'Cn,r,m' are not 'int', 'float', and 'int'.  Remaining string is '%s'\n"), cptr(s))
+            if s[] and not isspace(s[]):
+                fprintf_rbox(qh, 7080, ferr(qh).address, cformat("rbox error: arguments for 'Cn,r,m' are not 'int', 'float', and 'int'.  Remaining string is '%s'\n"), s.address)
                 errexit_rbox(qh, qh_ERRinput)
             if coincidentpoints == 0:
-                fprintf_rbox(qh, 6268, cptr(ferr(qh)), cformat("rbox error: missing arguments for 'Cn,r,m' where n is the number of coincident points, r is the radius (default 0.0), and m is the number of points\n"))
+                fprintf_rbox(qh, 6268, ferr(qh).address, cformat("rbox error: missing arguments for 'Cn,r,m' where n is the number of coincident points, r is the radius (default 0.0), and m is the number of points\n"))
                 errexit_rbox(qh, qh_ERRinput)
             if coincidentpoints < 0 or coincidenttotal < 0 or coincidentradius < 0.0:
-                fprintf_rbox(qh, 6269, cptr(ferr(qh)), cformat("rbox error: negative arguments for 'Cn,m,r' where n (%d) is the number of coincident points, m (%d) is the number of points, and r (%.2g) is the radius (default 0.0)\n"), Int32(coincidentpoints), Int32(coincidenttotal), Float64(coincidentradius))
+                fprintf_rbox(qh, 6269, ferr(qh).address, cformat("rbox error: negative arguments for 'Cn,m,r' where n (%d) is the number of coincident points, m (%d) is the number of points, and r (%.2g) is the radius (default 0.0)\n"), Int32(coincidentpoints), Int32(coincidenttotal), Float64(coincidentradius))
                 errexit_rbox(qh, qh_ERRinput)
         elif is_(flagc, "D"):
             dim = strtol_s(s)
             if dim < 1 or dim > MAXdim:
-                fprintf_rbox(qh, 6189, cptr(ferr(qh)), cformat("rbox error: dimension, D%d, out of bounds (>=%d or <=0)\n"), Int32(dim), Int32(MAXdim))
+                fprintf_rbox(qh, 6189, ferr(qh).address, cformat("rbox error: dimension, D%d, out of bounds (>=%d or <=0)\n"), Int32(dim), Int32(MAXdim))
                 errexit_rbox(qh, qh_ERRinput)
         elif is_(flagc, "G"):
-            if isdigit(ch(s)):
+            if isdigit(s[]):
                 gap = strtod_s(s)
             else:
                 gap = 0.5
             isgap = 1
         elif is_(flagc, "L"):
-            if isdigit(ch(s)):
+            if isdigit(s[]):
                 radius = strtod_s(s)
             else:
                 radius = 10
             islens = 1
         elif is_(flagc, "M"):
             ismesh = 1
-            if ch(s):
+            if s[]:
                 meshn = strtod_s(s)
-            if is_(ch(s), ","):
+            if is_(s[], ","):
                 s += 1
                 meshm = strtod_s(s)
             else:
                 meshm = 0.0
-            if is_(ch(s), ","):
+            if is_(s[], ","):
                 s += 1
                 meshr = strtod_s(s)
             else:
                 meshr = sqrt(meshn * meshn + meshm * meshm)
-            if ch(s) and not isspace(ch(s)):
-                fprintf_rbox(qh, 7069, cptr(ferr(qh)), cformat("rbox warning: assuming 'M3,4,5' since mesh args are not integers or reals\n"))
+            if s[] and not isspace(s[]):
+                fprintf_rbox(qh, 7069, ferr(qh).address, cformat("rbox warning: assuming 'M3,4,5' since mesh args are not integers or reals\n"))
                 meshn = 3.0
                 meshm = 4.0
                 meshr = 5.0
         elif is_(flagc, "O"):
-            set_f64(qh, QH_rbox_out_offset, strtod_s(s))
+            qh[].rbox_out_offset = strtod_s(s)
         elif is_(flagc, "P"):
             if not first_point:
                 first_point = s - 1
             addpoints += 1
-            while ch(s) and not isspace(ch(s)):
+            while s[] and not isspace(s[]):
                 s += 1
         elif is_(flagc, "W"):
             width = strtod_s(s)
             iswidth = 1
         elif is_(flagc, "Z"):
-            if isdigit(ch(s)):
+            if isdigit(s[]):
                 radius = strtod_s(s)
             else:
                 radius = 1.0
             isaxis = 1
         else:
-            fprintf_rbox(qh, 6352, cptr(ferr(qh)), cformat("rbox error: unknown flag at '%s'.\nExecute 'rbox' without arguments for documentation.\n"), cptr(s - 1))
+            fprintf_rbox(qh, 6352, ferr(qh).address, cformat("rbox error: unknown flag at '%s'.\nExecute 'rbox' without arguments for documentation.\n"), (s - 1).address)
             errexit_rbox(qh, qh_ERRinput)
-        if ch(s) and not isspace(ch(s)):
-            fprintf_rbox(qh, 6353, cptr(ferr(qh)), cformat("rbox error: missing space between flags at %s.\n"), cptr(s))
+        if s[] and not isspace(s[]):
+            fprintf_rbox(qh, 6353, ferr(qh).address, cformat("rbox error: missing space between flags at %s.\n"), s.address)
             errexit_rbox(qh, qh_ERRinput)
     if isinteger(qh) and not isbox:
         box = DEFAULTzbox
@@ -295,10 +295,10 @@ def rboxpoints2(qh: UInt64, rbox_command: UInt64, simplex: SetOut) raises RboxEx
         diamondsize = 0
     if islens:
         if isaxis:
-            fprintf_rbox(qh, 6190, cptr(ferr(qh)), cformat("rbox error: can not combine 'Ln' with 'Zn'\n"))
+            fprintf_rbox(qh, 6190, ferr(qh).address, cformat("rbox error: can not combine 'Ln' with 'Zn'\n"))
             errexit_rbox(qh, qh_ERRinput)
         if radius <= 1.0:
-            fprintf_rbox(qh, 6191, cptr(ferr(qh)), cformat("rbox error: lens radius %.2g should be greater than 1.0\n"), Float64(radius))
+            fprintf_rbox(qh, 6191, ferr(qh).address, cformat("rbox error: lens radius %.2g should be greater than 1.0\n"), Float64(radius))
             errexit_rbox(qh, qh_ERRinput)
         lensangle = libm["asin"](1.0 / radius)
         lensbase = radius * libm["cos"](lensangle)
@@ -306,7 +306,7 @@ def rboxpoints2(qh: UInt64, rbox_command: UInt64, simplex: SetOut) raises RboxEx
         if issimplex2:
             pass
         elif isregular + issimplex + islens + issphere + isaxis + isspiral + iswidth + ismesh:
-            fprintf_rbox(qh, 6192, cptr(ferr(qh)), cformat("rbox error: missing count\n"))
+            fprintf_rbox(qh, 6192, ferr(qh).address, cformat("rbox error: missing count\n"))
             errexit_rbox(qh, qh_ERRinput)
         elif adddiamond + addcube + Int(addpoints):
             pass
@@ -314,13 +314,13 @@ def rboxpoints2(qh: UInt64, rbox_command: UInt64, simplex: SetOut) raises RboxEx
             numpoints = 50
             issphere = 1
     if (issimplex + islens + isspiral + ismesh > 1) or (issimplex + issphere + isspiral + ismesh > 1):
-        fprintf_rbox(qh, 6193, cptr(ferr(qh)), cformat("rbox error: can only specify one of 'l', 's', 'x', 'Ln', or 'Mn,m,r' ('Ln s' is ok).\n"))
+        fprintf_rbox(qh, 6193, ferr(qh).address, cformat("rbox error: can only specify one of 'l', 's', 'x', 'Ln', or 'Mn,m,r' ('Ln s' is ok).\n"))
         errexit_rbox(qh, qh_ERRinput)
     if coincidentpoints > 0 and (numpoints == 0 or coincidenttotal > numpoints):
-        fprintf_rbox(qh, 6270, cptr(ferr(qh)), cformat("rbox error: 'Cn,r,m' requested n coincident points for each of m points.  Either there is no points or m (%d) is greater than the number of points (%d).\n"), Int32(coincidenttotal), Int32(numpoints))
+        fprintf_rbox(qh, 6270, ferr(qh).address, cformat("rbox error: 'Cn,r,m' requested n coincident points for each of m points.  Either there is no points or m (%d) is greater than the number of points (%d).\n"), Int32(coincidenttotal), Int32(numpoints))
         errexit_rbox(qh, qh_ERRinput)
     if coincidentpoints > 0 and isregular:
-        fprintf_rbox(qh, 6423, cptr(ferr(qh)), cformat("rbox error: 'Cn,r,m' is not implemented for regular points ('r')\n"))
+        fprintf_rbox(qh, 6423, ferr(qh).address, cformat("rbox error: 'Cn,r,m' is not implemented for regular points ('r')\n"))
         errexit_rbox(qh, qh_ERRinput)
 
     if coincidenttotal == 0:
@@ -349,46 +349,46 @@ def rboxpoints2(qh: UInt64, rbox_command: UInt64, simplex: SetOut) raises RboxEx
 
     if istime == 0:
         s = command
-        while ch(s):
-            if issimplex2 and is_(ch(s), "y"):
-                i = Int32(ch(cstr("x")))
+        while s[]:
+            if issimplex2 and is_(s[], "y"):
+                i = Int32(cstr("x")[])
             else:
-                i = Int32(load[Int8](s))  # char is signed
+                i = Int32(Int8(s[]))  # char is signed
             seed = 11 * seed + i
             s += 1
     elif israndom:
-        seed = Int32(external_call["time", Int64](timedata.unsafe_ptr()))
-        append_seed(command, UInt64(Int(seedbuf.unsafe_ptr())), seed)
-        t = external_call["strstr", UInt64](command, cstr(" t "))
+        seed = Int32(external_call["time", Int64](Pointer(to=timedata)))
+        append_seed(command, Ref(to=seedbuf[0]), seed)
+        var t = external_call["strstr", Ref[UInt8]](command, cstr(" t "))
         if t:
             # strcpy(t+1, t+3): the strings overlap, so the bytes move with memmove
             _ = external_call["memmove", UInt64](t + 1, t + 3, UInt64(Int(strlen(t + 3)) + 1))
     srand(qh, seed)  # qh_RANDOMseed_
     if iscdd:
         var integer_or_real = cstr("integer") if isinteger(qh) else cstr("real")
-        fprintf_rbox(qh, 9391, cptr(fout(qh)), cformat("%s\nbegin\n        %d %d %s\n"), cptr(Int64(cstr("")) if NOcommand else Int64(command)), Int32(totpoints), Int32(dim + 1), cptr(integer_or_real))
+        fprintf_rbox(qh, 9391, fout(qh).address, cformat("%s\nbegin\n        %d %d %s\n"), (cstr("") if NOcommand else command).address, Int32(totpoints), Int32(dim + 1), integer_or_real.address)
     elif NOcommand:
-        fprintf_rbox(qh, 9392, cptr(fout(qh)), cformat("%d\n%d\n"), Int32(dim), Int32(totpoints))
+        fprintf_rbox(qh, 9392, fout(qh).address, cformat("%d\n%d\n"), Int32(dim), Int32(totpoints))
     else:
-        fprintf_rbox(qh, 9393, cptr(fout(qh)), cformat("%d %s\n%d\n"), Int32(dim), cptr(command), Int32(totpoints))
+        fprintf_rbox(qh, 9393, fout(qh).address, cformat("%d %s\n%d\n"), Int32(dim), command.address, Int32(totpoints))
 
     # ============= explicit points ===============
     s = first_point
     if s:
-        while s and ch(s):
+        while s and s[]:
             count = 0
             if iscdd:
                 out1(qh, 1.0)
             while True:
                 s += 1
-                if not ch(s):
+                if not s[]:
                     break
                 out1(qh, strtod_s(s))
                 count += 1
-                if isspace(ch(s)) or not ch(s):
+                if isspace(s[]) or not s[]:
                     break
-                if not is_(ch(s), ","):
-                    fprintf_rbox(qh, 6194, cptr(ferr(qh)), cformat("rbox error: missing comma after coordinate in %s\n\n"), cptr(s))
+                if not is_(s[], ","):
+                    fprintf_rbox(qh, 6194, ferr(qh).address, cformat("rbox error: missing comma after coordinate in %s\n\n"), s.address)
                     errexit_rbox(qh, qh_ERRinput)
             if count < dim:
                 k = dim - count
@@ -396,47 +396,47 @@ def rboxpoints2(qh: UInt64, rbox_command: UInt64, simplex: SetOut) raises RboxEx
                     k -= 1
                     out1(qh, 0.0)
             elif count > dim:
-                fprintf_rbox(qh, 6195, cptr(ferr(qh)), cformat("rbox error: %d coordinates instead of %d coordinates in %s\n\n"), Int32(count), Int32(dim), cptr(s))
+                fprintf_rbox(qh, 6195, ferr(qh).address, cformat("rbox error: %d coordinates instead of %d coordinates in %s\n\n"), Int32(count), Int32(dim), s.address)
                 errexit_rbox(qh, qh_ERRinput)
-            fprintf_rbox(qh, 9394, cptr(fout(qh)), cformat("\n"))
+            fprintf_rbox(qh, 9394, fout(qh).address, cformat("\n"))
             while True:
                 s = strchr(s, UInt8(ord("P")))
                 if not s:
                     break
-                if isspace(ch(s - 1)):
+                if isspace((s - 1)[]):
                     break
 
     # ============= simplex distribution ===============
     if issimplex + issimplex2:
-        var mem = qh_malloc(UInt64(Int(dim) * Int(dim + 1) * 8))
-        simplex[] = mem
+        var mem = qh_malloc[Float64](UInt64(Int(dim) * Int(dim + 1) * 8))
+        simplex = mem
         if not mem:
-            fprintf_rbox(qh, 6196, cptr(ferr(qh)), cformat("rbox error: insufficient memory for simplex\n"))
+            fprintf_rbox(qh, 6196, ferr(qh).address, cformat("rbox error: insufficient memory for simplex\n"))
             errexit_rbox(qh, qh_ERRmem)
-        simplexp = simplex[]
+        simplexp = simplex
         if isregular:
             for ii in range(Int(dim)):
                 for kk in range(Int(dim)):
-                    store[Float64](simplexp, 1.0 if ii == kk else 0.0)
-                    simplexp += 8
+                    simplexp[] = 1.0 if ii == kk else 0.0
+                    simplexp += 1
             for _ in range(Int(dim)):
-                store[Float64](simplexp, -1.0)
-                simplexp += 8
+                simplexp[] = -1.0
+                simplexp += 1
         else:
             for _ in range(Int(dim) + 1):
                 for _ in range(Int(dim)):
                     randr = random_int(qh)
-                    store[Float64](simplexp, 2.0 * randr / randmax - 1.0)
-                    simplexp += 8
+                    simplexp[] = 2.0 * randr / randmax - 1.0
+                    simplexp += 1
         if issimplex2:
-            simplexp = simplex[]
+            simplexp = simplex
             for _ in range(Int(dim) + 1):
                 if iscdd:
                     out1(qh, 1.0)
                 for _ in range(Int(dim)):
-                    out1(qh, load[Float64](simplexp) * box)
-                    simplexp += 8
-                fprintf_rbox(qh, 9395, cptr(fout(qh)), cformat("\n"))
+                    out1(qh, simplexp[] * box)
+                    simplexp += 1
+                fprintf_rbox(qh, 9395, fout(qh).address, cformat("\n"))
         for _ in range(Int(numpoints)):
             if iswidth:
                 apex = rand(qh) % (dim + 1)
@@ -452,14 +452,14 @@ def rboxpoints2(qh: UInt64, rbox_command: UInt64, simplex: SetOut) raises RboxEx
                     factor *= width
                 norm += factor
                 for kk in range(Int(dim)):
-                    simplexp = simplex[] + UInt64((ii * Int(dim) + kk) * 8)
-                    coord[kk] += factor * load[Float64](simplexp)
+                    simplexp = simplex + ii * Int(dim) + kk
+                    coord[kk] += factor * simplexp[]
             for kk in range(Int(dim)):
                 coord[kk] *= box / norm
-            outcoord(qh, iscdd, out_ptr(coord), dim)
+            outcoord(qh, iscdd, Ref(to=coord[0]), dim)
             if coincidentcount < coincidenttotal:
                 coincidentcount += 1
-                outcoincident(qh, Int32(coincidentpoints), coincidentradius, iscdd, out_ptr(coord), dim)
+                outcoincident(qh, Int32(coincidentpoints), coincidentradius, iscdd, Ref(to=coord[0]), dim)
             else:
                 coincidentcount += 1
         isregular = 0  # continue with isbox
@@ -480,10 +480,10 @@ def rboxpoints2(qh: UInt64, rbox_command: UInt64, simplex: SetOut) raises RboxEx
                     coord[kk] = Float64(mult[0]) * meshm + Float64(mult[1]) * meshn
                 else:
                     coord[kk] = Float64(mult[kk]) * meshr
-            outcoord(qh, iscdd, out_ptr(coord), dim)
+            outcoord(qh, iscdd, Ref(to=coord[0]), dim)
             if coincidentcount < coincidenttotal:
                 coincidentcount += 1
-                outcoincident(qh, coincidentpoints, coincidentradius, iscdd, out_ptr(coord), dim)
+                outcoincident(qh, coincidentpoints, coincidentradius, iscdd, Ref(to=coord[0]), dim)
             else:
                 coincidentcount += 1
             for kk in range(Int(dim)):
@@ -495,7 +495,7 @@ def rboxpoints2(qh: UInt64, rbox_command: UInt64, simplex: SetOut) raises RboxEx
     # ============= regular points for 's' ===============
     elif isregular and not islens:
         if dim != 2 and dim != 3:
-            fprintf_rbox(qh, 6197, cptr(ferr(qh)), cformat("rbox error: regular points can be used only in 2-d and 3-d\n\n"))
+            fprintf_rbox(qh, 6197, ferr(qh).address, cformat("rbox error: regular points can be used only in 2-d and 3-d\n\n"))
             errexit_rbox(qh, qh_ERRinput)
         if not isaxis or radius == 0.0:
             _ = 1  # C: isaxis= 1 (never read again)
@@ -554,7 +554,7 @@ def rboxpoints2(qh: UInt64, rbox_command: UInt64, simplex: SetOut) raises RboxEx
     # ============= regular points for 'r Ln D3' ===============
     elif isregular and islens and dim != 2:
         if dim != 3:
-            fprintf_rbox(qh, 6198, cptr(ferr(qh)), cformat("rbox error: regular points can be used only in 2-d and 3-d\n\n"))
+            fprintf_rbox(qh, 6198, ferr(qh).address, cformat("rbox error: regular points can be used only in 2-d and 3-d\n\n"))
             errexit_rbox(qh, qh_ERRinput)
         angle = 0.0
         anglediff = 2 * PI / Float64(numpoints)
@@ -587,7 +587,7 @@ def rboxpoints2(qh: UInt64, rbox_command: UInt64, simplex: SetOut) raises RboxEx
             for _ in range(Int(gendim)):
                 out1(qh, 0.0)
             out1(qh, -box)
-            fprintf_rbox(qh, 9398, cptr(fout(qh)), cformat("\n"))
+            fprintf_rbox(qh, 9398, fout(qh).address, cformat("\n"))
         elif islens:
             gendim = dim - 1
         else:
@@ -633,7 +633,7 @@ def rboxpoints2(qh: UInt64, rbox_command: UInt64, simplex: SetOut) raises RboxEx
             # ============= point of 'l' distribution ===============
             elif isspiral:
                 if dim != 3:
-                    fprintf_rbox(qh, 6199, cptr(ferr(qh)), cformat("rbox error: spiral distribution is available only in 3d\n\n"))
+                    fprintf_rbox(qh, 6199, ferr(qh).address, cformat("rbox error: spiral distribution is available only in 3d\n\n"))
                     errexit_rbox(qh, qh_ERRinput)
                 coord[0] = libm["cos"](2 * PI * Float64(ii) / Float64(numpoints - 1))
                 coord[1] = libm["sin"](2 * PI * Float64(ii) / Float64(numpoints - 1))
@@ -688,10 +688,10 @@ def rboxpoints2(qh: UInt64, rbox_command: UInt64, simplex: SetOut) raises RboxEx
             for kk in range(Int(dim)):
                 coord[kk] = coord[kk] * box
             # ============= write output ===============
-            outcoord(qh, iscdd, out_ptr(coord), dim)
+            outcoord(qh, iscdd, Ref(to=coord[0]), dim)
             if coincidentcount < coincidenttotal:
                 coincidentcount += 1
-                outcoincident(qh, coincidentpoints, coincidentradius, iscdd, out_ptr(coord), dim)
+                outcoincident(qh, coincidentpoints, coincidentradius, iscdd, Ref(to=coord[0]), dim)
             else:
                 coincidentcount += 1
 
@@ -707,7 +707,7 @@ def rboxpoints2(qh: UInt64, rbox_command: UInt64, simplex: SetOut) raises RboxEx
                 else:
                     out1(qh, -cube)
                 k -= 1
-            fprintf_rbox(qh, 9400, cptr(fout(qh)), cformat("\n"))
+            fprintf_rbox(qh, 9400, fout(qh).address, cformat("\n"))
 
     # ============= write diamond vertices ===============
     if adddiamond:
@@ -723,77 +723,72 @@ def rboxpoints2(qh: UInt64, rbox_command: UInt64, simplex: SetOut) raises RboxEx
                 else:
                     out1(qh, -diamond)
                 k -= 1
-            fprintf_rbox(qh, 9401, cptr(fout(qh)), cformat("\n"))
+            fprintf_rbox(qh, 9401, fout(qh).address, cformat("\n"))
 
     if iscdd:
-        fprintf_rbox(qh, 9402, cptr(fout(qh)), cformat("end\nhull\n"))
+        fprintf_rbox(qh, 9402, fout(qh).address, cformat("end\nhull\n"))
     _ = commandbuf[0]  # keeps the command buffer alive through the messages
     _ = seedbuf[0]
 
 
-def roundi(qh: UInt64, a: Float64) raises RboxExit -> Int32:
+def roundi(qh: Ref[QhT], a: Float64) raises RboxExit -> Int32:
     """qh_roundi: a rounded to the nearest int, with an rbox error if out of range."""
     if a < 0.0:
         if a - 0.5 < Float64(INT_MIN):
-            fprintf_rbox(qh, 6200, cptr(ferr(qh)), cformat("rbox input error: negative coordinate %2.2g is too large.  Reduce 'Bn'\n"), Float64(a))
+            fprintf_rbox(qh, 6200, ferr(qh).address, cformat("rbox input error: negative coordinate %2.2g is too large.  Reduce 'Bn'\n"), Float64(a))
             errexit_rbox(qh, qh_ERRinput)
         return Int32(a - 0.5)
     else:
         if a + 0.5 > Float64(INT_MAX):
-            fprintf_rbox(qh, 6201, cptr(ferr(qh)), cformat("rbox input error: coordinate %2.2g is too large.  Reduce 'Bn'\n"), Float64(a))
+            fprintf_rbox(qh, 6201, ferr(qh).address, cformat("rbox input error: coordinate %2.2g is too large.  Reduce 'Bn'\n"), Float64(a))
             errexit_rbox(qh, qh_ERRinput)
         return Int32(a + 0.5)
 
 
-def out1(qh: UInt64, a: Float64) raises RboxExit:
+def out1(qh: Ref[QhT], a: Float64) raises RboxExit:
     """qh_out1: one coordinate."""
     if isinteger(qh):
-        fprintf_rbox(qh, 9403, cptr(fout(qh)), cformat("%d "), Int32(roundi(qh, a + out_offset(qh))))
+        fprintf_rbox(qh, 9403, fout(qh).address, cformat("%d "), Int32(roundi(qh, a + out_offset(qh))))
     else:
-        fprintf_rbox(qh, 9404, cptr(fout(qh)), cformat(REAL_1), Float64(a + out_offset(qh)))
+        fprintf_rbox(qh, 9404, fout(qh).address, cformat(REAL_1), Float64(a + out_offset(qh)))
 
 
-def out2n(qh: UInt64, a: Float64, b: Float64) raises RboxExit:
+def out2n(qh: Ref[QhT], a: Float64, b: Float64) raises RboxExit:
     """qh_out2n: two coordinates and a newline."""
     if isinteger(qh):
-        fprintf_rbox(qh, 9405, cptr(fout(qh)), cformat("%d %d\n"), Int32(roundi(qh, a + out_offset(qh))), Int32(roundi(qh, b + out_offset(qh))))
+        fprintf_rbox(qh, 9405, fout(qh).address, cformat("%d %d\n"), Int32(roundi(qh, a + out_offset(qh))), Int32(roundi(qh, b + out_offset(qh))))
     else:
-        fprintf_rbox(qh, 9406, cptr(fout(qh)), cformat(REAL_2n), Float64(a + out_offset(qh)), Float64(b + out_offset(qh)))
+        fprintf_rbox(qh, 9406, fout(qh).address, cformat(REAL_2n), Float64(a + out_offset(qh)), Float64(b + out_offset(qh)))
 
 
-def out3n(qh: UInt64, a: Float64, b: Float64, c: Float64) raises RboxExit:
+def out3n(qh: Ref[QhT], a: Float64, b: Float64, c: Float64) raises RboxExit:
     """qh_out3n: three coordinates and a newline."""
     if isinteger(qh):
-        fprintf_rbox(qh, 9407, cptr(fout(qh)), cformat("%d %d %d\n"), Int32(roundi(qh, a + out_offset(qh))), Int32(roundi(qh, b + out_offset(qh))), Int32(roundi(qh, c + out_offset(qh))))
+        fprintf_rbox(qh, 9407, fout(qh).address, cformat("%d %d %d\n"), Int32(roundi(qh, a + out_offset(qh))), Int32(roundi(qh, b + out_offset(qh))), Int32(roundi(qh, c + out_offset(qh))))
     else:
-        fprintf_rbox(qh, 9408, cptr(fout(qh)), cformat(REAL_3n), Float64(a + out_offset(qh)), Float64(b + out_offset(qh)), Float64(c + out_offset(qh)))
+        fprintf_rbox(qh, 9408, fout(qh).address, cformat(REAL_3n), Float64(a + out_offset(qh)), Float64(b + out_offset(qh)), Float64(c + out_offset(qh)))
 
 
-def outcoord(qh: UInt64, iscdd: Int, coord: RealOut, dim: Int32) raises RboxExit:
+def outcoord(qh: Ref[QhT], iscdd: Int, coord: Ref[Float64], dim: Int32) raises RboxExit:
     """qh_outcoord: the dim coordinates at coord and a newline."""
-    var p = out_addr(coord)
     if iscdd:
         out1(qh, 1.0)
-    for _ in range(Int(dim)):
-        out1(qh, load[Float64](p))
-        p += 8
-    fprintf_rbox(qh, 9396, cptr(fout(qh)), cformat("\n"))
+    for k in range(Int(dim)):
+        out1(qh, coord[k])
+    fprintf_rbox(qh, 9396, fout(qh).address, cformat("\n"))
 
 
-def outcoincident(qh: UInt64, coincidentpoints: Int32, radius: Float64, iscdd: Int, coord: RealOut, dim: Int32) raises RboxExit:
+def outcoincident(qh: Ref[QhT], coincidentpoints: Int32, radius: Float64, iscdd: Int, coord: Ref[Float64], dim: Int32) raises RboxExit:
     """qh_outcoincident: coincidentpoints random points within radius of coord."""
-    var p: UInt64
     var randr: Float64
     var delta: Float64
     var randmax = RANDOM_MAX
     for _ in range(Int(coincidentpoints)):
-        p = out_addr(coord)
         if iscdd:
             out1(qh, 1.0)
-        for _ in range(Int(dim)):
+        for k in range(Int(dim)):
             randr = random_int(qh)
             delta = 2.0 * randr / randmax - 1.0
             delta *= radius
-            out1(qh, load[Float64](p) + delta)
-            p += 8
-        fprintf_rbox(qh, 9410, cptr(fout(qh)), cformat("\n"))
+            out1(qh, coord[k] + delta)
+        fprintf_rbox(qh, 9410, fout(qh).address, cformat("\n"))

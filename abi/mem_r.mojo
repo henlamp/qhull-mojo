@@ -3,22 +3,25 @@
 # SPDX-License-Identifier: LicenseRef-Qhull
 """Qhull mem_r.c: the C symbols, bodies in qhull/qhull_mem.mojo."""
 from qhull_errors import jump_failure
-from qhull import out_at
-from qhull_mem import (mem_alloc, mem_check, mem_free, mem_freeshort, mem_init, mem_initbuffers, mem_setup,
-                       mem_size, mem_statistics, mem_total)
+from qhull_mem import (
+    mem_alloc, mem_check, mem_free, mem_freeshort, mem_init, mem_initbuffers, mem_setup, mem_size,
+    mem_statistics, mem_total,
+)
+from refs import Ref
+from structs import QhT
 
 
 @export("qh_memalloc")
-def qh_memalloc(qh: UInt64, insize: Int32) abi("C") -> UInt64:
+def qh_memalloc(qh: Ref[QhT], insize: Int32) abi("C") -> Ref[NoneType]:
     try:
-        return mem_alloc(qh, insize)
+        return mem_alloc[NoneType](qh, insize)
     except failure:
         jump_failure(failure)
-    return 0
+    return None
 
 
 @export("qh_memcheck")
-def qh_memcheck(qh: UInt64) abi("C"):
+def qh_memcheck(qh: Ref[QhT]) abi("C"):
     try:
         mem_check(qh)
     except failure:
@@ -26,7 +29,7 @@ def qh_memcheck(qh: UInt64) abi("C"):
 
 
 @export("qh_memfree")
-def qh_memfree(qh: UInt64, object: UInt64, insize: Int32) abi("C"):
+def qh_memfree(qh: Ref[QhT], object: Ref[NoneType], insize: Int32) abi("C"):
     try:
         mem_free(qh, object, insize)
     except failure:
@@ -34,12 +37,12 @@ def qh_memfree(qh: UInt64, object: UInt64, insize: Int32) abi("C"):
 
 
 @export("qh_memfreeshort")
-def qh_memfreeshort(qh: UInt64, curlong: UInt64, totlong: UInt64) abi("C"):
-    mem_freeshort(qh, out_at[Int32](curlong), out_at[Int32](totlong))
+def qh_memfreeshort(qh: Ref[QhT], curlong: Ref[Int32], totlong: Ref[Int32]) abi("C"):
+    mem_freeshort(qh, curlong[], totlong[])
 
 
 @export("qh_meminit")
-def qh_meminit(qh: UInt64, ferr: UInt64) abi("C"):
+def qh_meminit(qh: Ref[QhT], ferr: Ref[NoneType]) abi("C"):
     try:
         mem_init(qh, ferr)
     except failure:
@@ -47,8 +50,9 @@ def qh_meminit(qh: UInt64, ferr: UInt64) abi("C"):
 
 
 @export("qh_meminitbuffers")
-def qh_meminitbuffers(qh: UInt64, tracelevel: Int32, alignment: Int32, numsizes: Int32, bufsize: Int32,
-                      bufinit: Int32) abi("C"):
+def qh_meminitbuffers(
+    qh: Ref[QhT], tracelevel: Int32, alignment: Int32, numsizes: Int32, bufsize: Int32, bufinit: Int32
+) abi("C"):
     try:
         mem_initbuffers(qh, tracelevel, alignment, numsizes, bufsize, bufinit)
     except failure:
@@ -56,7 +60,7 @@ def qh_meminitbuffers(qh: UInt64, tracelevel: Int32, alignment: Int32, numsizes:
 
 
 @export("qh_memsetup")
-def qh_memsetup(qh: UInt64) abi("C"):
+def qh_memsetup(qh: Ref[QhT]) abi("C"):
     try:
         mem_setup(qh)
     except failure:
@@ -64,7 +68,7 @@ def qh_memsetup(qh: UInt64) abi("C"):
 
 
 @export("qh_memsize")
-def qh_memsize(qh: UInt64, size: Int32) abi("C"):
+def qh_memsize(qh: Ref[QhT], size: Int32) abi("C"):
     try:
         mem_size(qh, size)
     except failure:
@@ -72,7 +76,7 @@ def qh_memsize(qh: UInt64, size: Int32) abi("C"):
 
 
 @export("qh_memstatistics")
-def qh_memstatistics(qh: UInt64, fp: UInt64) abi("C"):
+def qh_memstatistics(qh: Ref[QhT], fp: Ref[NoneType]) abi("C"):
     try:
         mem_statistics(qh, fp)
     except failure:
@@ -80,6 +84,8 @@ def qh_memstatistics(qh: UInt64, fp: UInt64) abi("C"):
 
 
 @export("qh_memtotal")
-def qh_memtotal(qh: UInt64, totlong: UInt64, curlong: UInt64, totshort: UInt64, curshort: UInt64,
-                maxlong: UInt64, totbuffer: UInt64) abi("C"):
+def qh_memtotal(
+    qh: Ref[QhT], totlong: Ref[Int32], curlong: Ref[Int32], totshort: Ref[Int32], curshort: Ref[Int32],
+    maxlong: Ref[Int32], totbuffer: Ref[Int32]
+) abi("C"):
     mem_total(qh, totlong, curlong, totshort, curshort, maxlong, totbuffer)

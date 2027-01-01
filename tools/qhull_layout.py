@@ -151,8 +151,8 @@ def selector(apple: str, linux: str) -> str:
     header = HEADER + '''
 from std.sys import CompilationTarget
 from std.sys.info import size_of
-from layout.common import *
-from layout import macos_arm64, linux_x86_64
+from qhull_abi_layout.common import *
+from qhull_abi_layout import macos_arm64, linux_x86_64
 
 def _apple_target() -> Bool:
     comptime assert size_of[Pointer[UInt8, MutUntrackedOrigin]]() == 8 and ((CompilationTarget.is_macos() and CompilationTarget.is_arm()) or (CompilationTarget.is_linux() and CompilationTarget.is_x86())), "Unsupported Qhull target"
@@ -168,7 +168,7 @@ def check_layout(qhull: Path):
     target = {("Darwin", "arm64"): "macos_arm64", ("Linux", "x86_64"): "linux_x86_64"}.get((platform.system(), platform.machine()))
     if target is None:
         raise ValueError("Unsupported native Qhull layout")
-    layout = root / "layout"
+    layout = root / "qhull_abi_layout"
     common = declarations((layout / "common.mojo").read_text())
     native = layout / (target + ".mojo")
     delta = declarations(native.read_text())

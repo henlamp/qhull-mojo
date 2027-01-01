@@ -6,7 +6,7 @@ stat_r.h say what each field is for."""
 from std.collections import Array
 from std.sys import CompilationTarget
 
-from layout.common import ZEND, ZTYPEend, qh_DUPLICATEridge, qh_MERGEridge, qh_PRINTEND
+from qhull_abi_layout.common import ZEND, ZTYPEend, qh_DUPLICATEridge, qh_MERGEridge, qh_PRINTEND
 from refs import CBool, Ref, Set
 
 comptime JumpBuffer = Array[UInt32, 48] if CompilationTarget.is_macos() else Array[UInt64, 25]

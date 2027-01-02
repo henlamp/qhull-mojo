@@ -1,16 +1,17 @@
 """Link the pinned upstream C++ wrapper to the callback-compatible archive."""
 import argparse
 import os
+import platform
 import shutil
 import subprocess
 from pathlib import Path
 
 from build import upstream
-from project import ROOT, CALLBACK_LIBRARY, native_subdir, runtime_name
+from project import ROOT, CALLBACK_LIBRARY, reference_target_flags, runtime_name
 
 
 def check_cpp(library, source, output):
-    apple = native_subdir() == "osx-arm64"
+    apple = platform.system() == "Darwin"
     cxx = os.environ.get("CXX", shutil.which("c++"))
     if not cxx:
         raise RuntimeError("C++ compiler not available")
@@ -19,7 +20,7 @@ def check_cpp(library, source, output):
     # upstream version omits these standard declarations; supply them without
     # changing the upstream sources.
     sources = sorted(p for p in (source / "src/libqhullcpp").glob("*.cpp") if p.name != "qt-qhull.cpp")
-    flags = ["-mmacosx-version-min=15.0"] if apple else ["-mavx"]
+    flags = reference_target_flags()
     output.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run([cxx, "-std=c++11", "-O2", "-ffp-contract=off", *flags, "-include", "cstdio", "-include", "cstdarg",
                     "-I", str(source / "src"), str(ROOT / "tests/compat_cpp.cpp"),

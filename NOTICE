@@ -6,6 +6,8 @@ retaining its algorithms and C interface. The original source is available
 at https://github.com/qhull/qhull and http://www.qhull.org.
 On 2027-01-01, henlamp replaced byte-offset access with typed Mojo structs
 and pointers to make the Qhull port easier to maintain, retaining its C ABI.
+The typed layouts combine declarations from Qhull headers, including
+`merge_r.h` (C.B. Barber) and `libqhull_r.h` (The Geometry Center).
 
 Build tools, tests and the Mojo consumer interface are licensed
 under Apache-2.0; see LICENSE-APACHE.
@@ -13,3 +15,5 @@ The Modular compiler and runtime are separately installed dependencies.
 Mojo source licensing: https://github.com/modular/modular/blob/main/LICENSE
 The pinned compiler distribution carries the Modular MAX Community License:
 https://www.modular.com/legal/max-license-august-2026
+
+MAX® and Mojo® are trademarks of Modular, Inc. used under license.

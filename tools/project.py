@@ -34,6 +34,14 @@ def native_subdir():
     raise ValueError(f"Unsupported native target: {host}")
 
 
+def reference_target_flags():
+    if platform.system() == "Darwin":
+        return ["-mmacosx-version-min=15.0"]
+    if platform.machine() == "aarch64":
+        return ["-march=armv8-a"]
+    return ["-mavx"]
+
+
 def library_names(apple):
     return ("libqhull_mojo_r.8.0.dylib", "libqhull_mojo_r.dylib") if apple else (
         "libqhull_mojo_r.so.8.0", "libqhull_mojo_r.so")

@@ -53,6 +53,7 @@ def build() raises:
     var prefix = String()
     var modules = String()
     var library = String()
+    var compiler = String()
     var i = 1
     while i < len(args):
         var option = args[i]
@@ -71,6 +72,8 @@ def build() raises:
                 modules = args[i]
             elif option == "--library" and not library:
                 library = args[i]
+            elif option == "--compiler" and not compiler:
+                compiler = args[i]
             else:
                 raise Error("Unknown or repeated option: " + option)
         elif not source:
@@ -86,8 +89,10 @@ def build() raises:
         modules = join(prefix, "lib/mojo")
     if not library:
         library = join(prefix, "lib/qhull-mojo")
+    if not compiler:
+        compiler = join(prefix, "bin/mojo")
     var command: List[String] = [
-        join(prefix, "bin/mojo"),
+        compiler,
         "build",
         "--Werror",
         "-I",

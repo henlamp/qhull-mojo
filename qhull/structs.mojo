@@ -1,5 +1,6 @@
 # Mojo port: henlamp.
 # Copyright (c) 1993-2020 The Geometry Center.
+# Copyright (c) 1993-2020 C.B. Barber.
 # SPDX-License-Identifier: LicenseRef-Qhull
 """Qhull's structs as the C headers lay them out, which a C program reads too: libqhull_r.h, merge_r.h, mem_r.h and
 stat_r.h say what each field is for."""
@@ -9,7 +10,9 @@ from std.sys import CompilationTarget
 from qhull_abi_layout.common import ZEND, ZTYPEend, qh_DUPLICATEridge, qh_MERGEridge, qh_PRINTEND
 from refs import CBool, Ref, Set
 
-comptime JumpBuffer = Array[UInt32, 48] if CompilationTarget.is_macos() else Array[UInt64, 25]
+comptime JumpBuffer = Array[UInt32, 48] if CompilationTarget.is_macos() else Array[
+    UInt64, 25 if CompilationTarget.is_x86() else 39
+]
 """A jmp_buf, which only the C side fills."""
 
 

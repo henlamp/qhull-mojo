@@ -1,4 +1,4 @@
-"""Native C-reference and installed-consumer comparisons for both platforms."""
+"""Native C-reference and installed-consumer comparisons for supported native hosts."""
 import argparse
 import json
 import math
@@ -12,7 +12,8 @@ from build import build, upstream
 from api_reference import check_reference
 from check_cpp import check_cpp
 from cases import PROGRAMS, native_cases, case_identity
-from project import ROOT, MOJO_EXPORTS, STATIC_LIBRARY, CALLBACK_LIBRARY, library_names, run, runtime_name
+from project import (ROOT, MOJO_EXPORTS, STATIC_LIBRARY, CALLBACK_LIBRARY,
+                     library_names, reference_target_flags, run, runtime_name)
 from qhull_layout import check_selected_layout
 from check_formats import check_formats
 
@@ -63,7 +64,7 @@ def check(lib, source, work):
     # change the reference's diagnostics independently of the Qhull code.
     linker = ["-dynamiclib", "-Wl,-install_name,@rpath/" + filename] if apple else [
         "-shared", "-Wl,-Bsymbolic", "-Wl,-soname," + filename]
-    flags = ["-O2", "-ffp-contract=off"] + (["-mmacosx-version-min=15.0"] if apple else ["-mavx"])
+    flags = ["-O2", "-ffp-contract=off", *reference_target_flags()]
     run(cc, *flags, "-fPIC", *linker, "-I", source / "src", "-o", reference / filename, *sources, "-lm")
 
     def compile_c(src, output, linkage, directory, *extra):
@@ -167,7 +168,8 @@ def check(lib, source, work):
     print("PASS: native mesh construction and error boundary")
     def compile_consumer(source, program):
         run(lib / "qhull-mojo-build", source, "-o", program, "--prefix", runtime_dir.parent,
-            "--modules", ROOT / "src", "--library", lib, timeout=120)
+            "--modules", ROOT / "src", "--library", lib,
+            "--compiler", os.environ.get("MOJO", "mojo"), timeout=120)
     program = work / "mojo-consumer"
     compile_consumer(ROOT / "examples/hull.mojo", program)
     run(program, timeout=30)

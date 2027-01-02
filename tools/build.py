@@ -2,6 +2,7 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -10,11 +11,11 @@ from pathlib import Path
 from qhull_layout import check_layout
 from project import (ROOT, REV, SOURCE_DIGEST, COMPILER, MOJO_EXPORTS, PRIVATE_PATH,
                      STATIC_LIBRARY, CALLBACK_LIBRARY, digest_files, library_names,
-                     native_subdir, run, runtime_name)
+                     run, runtime_name)
 
 
 def normalize_library(library, relative):
-    if native_subdir() == "osx-arm64":
+    if platform.system() == "Darwin":
         commands = subprocess.check_output(["otool", "-l", str(library)], text=True)
         for path in re.findall(r"cmd LC_RPATH\s+cmdsize \d+\s+path (.*?) \(offset", commands):
             if path.startswith("/"):
@@ -77,7 +78,7 @@ def archive_objects(path, objects, apple):
 
 
 def build(output, source):
-    apple = native_subdir() == "osx-arm64"
+    apple = platform.system() == "Darwin"
     mojo = os.environ.get("MOJO", shutil.which("mojo"))
     if not mojo:
         raise RuntimeError("Activate the locked Pixi environment first")
@@ -92,14 +93,20 @@ def build(output, source):
     output.mkdir(parents=True, exist_ok=True)
     headers = source / "src/libqhull_r"
     check_layout(headers)
-    target_flags = (["--target-cpu=apple-m1", "--target-triple=arm64-apple-macosx15.0.0"]
-                    if apple else ["--target-cpu=sandybridge", "--target-features=+avx,-avx2,-fma"])
+    if apple:
+        target_flags = ["--target-cpu=apple-m1", "--target-triple=arm64-apple-macosx15.0.0"]
+    elif platform.machine() == "aarch64":
+        target_flags = ["--target-cpu=generic"]
+    else:
+        target_flags = ["--target-cpu=sandybridge", "--target-features=+avx,-avx2,-fma"]
     flags = ["build", "--Werror", "--fp-mode=contract=off", "--num-threads", "1",
              "--optimization-level", "3", "-D", "ASSERT=none", "--emit", "object",
              "-I", "qhull", *target_flags]
     c_flags = ["-O2", "-ffp-contract=off", "-fPIC", "-I", headers, "-I", prefix.parent / "include"]
     if apple:
         c_flags.append("-mmacosx-version-min=15.0")
+    elif platform.machine() == "aarch64":
+        c_flags.append("-march=armv8-a")
     units = sorted((ROOT / "abi").glob("*.mojo"))
     variadic = ROOT / "abi/variadic.c"
     inputs = compile_objects(output / "objects", mojo, flags, units, cc, c_flags, [variadic])

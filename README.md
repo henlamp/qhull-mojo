@@ -4,12 +4,13 @@ Reentrant [Qhull](https://www.qhull.org/) in Mojo. Native convex hulls,
 with a C ABI for Delaunay triangulation, Voronoi diagrams and halfspace intersection.
 
 Apple Silicon (macOS 15+) · Linux x86-64 (glibc 2.34+, AVX).
-This version targets Mojo 1.3.0.
+This version targets Mojo 1.3.0. Linux AArch64 (ARMv8-A, glibc) is supported
+for source builds.
 
 ## Install
 
 The [GitHub releases](https://github.com/henlamp/qhull-mojo/releases) provide
-Conda packages for both platforms. To use the 0.1.1 build for Mojo 1.2.0 from
+Conda packages for macOS ARM64 and Linux x86-64. To use the 0.1.1 build for Mojo 1.2.0 from
 [Modular Community](https://prefix.dev/channels/modular-community), create a `pixi.toml`:
 
 ```toml
@@ -72,7 +73,10 @@ pixi run --locked verify-package
 ```
 
 Tests compare the pinned C reference and upstream C++ wrapper. Package builds
-verify the dependency lock and test a fresh installation.
+verify the dependency lock and test a fresh installation. On Linux AArch64,
+use Mojo 1.3.0, a native C/C++ toolchain, CMake and patchelf and run
+`python tools/check.py` from the checkout. Set `MODULAR_LIB` to the Mojo
+runtime library directory when the compiler is installed through pip.
 
 ## License
 
@@ -81,3 +85,5 @@ Adapted from Qhull 2020.2 at revision
 Qhull-derived files follow [COPYING.txt](COPYING.txt); the build tools, tests
 and Mojo consumer interface are [Apache-2.0](LICENSE-APACHE).
 See [NOTICE](NOTICE) for provenance and modifications.
+
+MAX® and Mojo® are trademarks of Modular, Inc. used under license.
